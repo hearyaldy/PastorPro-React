@@ -10,7 +10,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { collection, onSnapshot } from 'firebase/firestore';
 import { CheckCircle2, Clock, Download, Eye, FileJson, Printer, Search, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
-import { missionQuery } from '../lib/queryScope';
+import { listenMissionData } from '../lib/queryScope';
 import { useMission } from '../contexts/MissionContext';
 import { db, OperationType, reportListenerError } from '../lib/firebase';
 import {
@@ -53,15 +53,14 @@ export function AllBorangBPage() {
   useEffect(() => {
     if (!profile || !capabilities.canAccessAllBorangB) return;
     setLoading(true);
-    const unsub = onSnapshot(
-      missionQuery(db, 'borang_b_reports', profile),
+    const unsub = listenMissionData(db, 'borang_b_reports', profile,
       (snap) => {
         const items = snap.docs
           .map((d) => readBorangB(d.id, d.data()))
           .filter((item): item is BorangBReport => item !== null)
           .sort((a, b) => (b.year - a.year) || (b.month - a.month));
         setReports(items);
-        setLoading(false);
+        setLoading(Boolean(snap.loading));
       },
       (err) => {
         setLoading(false);
@@ -209,7 +208,7 @@ export function AllBorangBPage() {
     <div className="space-y-6">
       {/* Top Mode Switcher + Export Controls */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 no-print">
-        <div className="inline-flex p-1 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-hairline)] self-start">
+        <div className="inline-flex flex-wrap max-w-full gap-1 p-1 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-hairline)] self-start">
           {(
             [
               ['reports', `Submitted Reports (${reports.length})`],
@@ -571,7 +570,7 @@ export function AllBorangBPage() {
       {/* Inspection Slide-over Drawer */}
       {preview && <ReportPreview report={preview} onClose={() => setPreview(null)} />}
       {selected && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex justify-end no-print">
+        <div role="dialog" aria-modal="true" aria-label="Borang B report inspection" className="fixed inset-0 z-50 bg-black/40 flex justify-end no-print">
           <div className="max-w-lg w-full h-full bg-[var(--bg-surface)] border-l border-[var(--border-hairline)] overflow-y-auto p-6 space-y-6">
             <div className="flex items-start justify-between gap-4 pb-4 border-b border-[var(--border-hairline)]">
               <div>
@@ -589,7 +588,7 @@ export function AllBorangBPage() {
                 type="button"
                 onClick={() => setSelected(null)}
                 className="p-1.5 rounded-lg border border-[var(--border-hairline)]"
-              >
+               aria-label="Close dialog">
                 <X className="w-4 h-4" />
               </button>
             </div>

@@ -1,6 +1,6 @@
 import { useHierarchyLabels } from '../hooks/useHierarchyLabels';
 import { LandingHomeLink } from './LandingHomeLink';
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Activity,
   BookOpen,
@@ -86,6 +86,25 @@ export function WorkspaceShell({
   const { profile, capabilities, signOut } = useAuth();
   const { theme, lightTheme, setLightTheme, toggleTheme } = useTheme();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const drawer = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const previousFocus = document.activeElement as HTMLElement | null;
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const focusable = () => [...(drawer.current?.querySelectorAll<HTMLElement>('button:not([disabled]), a[href]') || [])].filter(item => item.getClientRects().length);
+    focusable()[0]?.focus();
+    const key = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { event.preventDefault(); setMobileOpen(false); }
+      if (event.key !== 'Tab') return;
+      const items = focusable();
+      const first = items[0], last = items.at(-1);
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+    };
+    document.addEventListener('keydown', key);
+    return () => { document.body.style.overflow = overflow; document.removeEventListener('keydown', key); previousFocus?.focus(); };
+  }, [mobileOpen]);
 
   const navGroups: NavGroup[] = [
     {
@@ -93,14 +112,14 @@ export function WorkspaceShell({
       items: [
         { id: 'overview', label: 'Overview', icon: LayoutDashboard, visible: true },
         { id: 'my-mission', label: 'My Mission', icon: Compass, visible: true },
-        { id: 'my-ministry', label: 'My Ministry', icon: HeartHandshake, visible: true },
-        { id: 'activities', label: 'Pastoral Activities', icon: Activity, visible: true },
+        { id: 'my-ministry', label: 'My Ministry', icon: HeartHandshake, visible: profile?.userRole !== 'union_maum' },
+        { id: 'activities', label: 'Pastoral Activities', icon: Activity, visible: profile?.userRole !== 'union_maum' },
       ],
     },
     {
       label: 'Reporting & Ledgers',
       items: [
-        { id: 'borang-b', label: 'Borang B Monthly', icon: BookOpen, visible: true },
+        { id: 'borang-b', label: 'Borang B Monthly', icon: BookOpen, visible: profile?.userRole !== 'union_maum' },
         {
           id: 'all-borang-b',
           label: 'All Borang B',
@@ -133,7 +152,7 @@ export function WorkspaceShell({
           id: 'appointments-todos',
           label: 'Appointments & To-Do',
           icon: CheckSquare,
-          visible: true,
+          visible: profile?.userRole !== 'union_maum',
         },
         { id: 'departments', label: 'Departments', icon: Building2, visible: true },
         {
@@ -178,7 +197,7 @@ export function WorkspaceShell({
           id: 'profile',
           label: 'My Profile',
           icon: UserCircle2,
-          visible: true,
+          visible: profile?.userRole !== 'union_maum',
         },
         {
           id: 'settings',
@@ -277,7 +296,7 @@ export function WorkspaceShell({
                       }`}
                     >
                       <Icon className="w-4 h-4 shrink-0" />
-                      {!compact && <span className="truncate">{item.label}</span>}
+                      {!compact && <span className="min-w-0 whitespace-normal text-left leading-snug">{item.label}</span>}
                     </button>
                   );
                 })}
@@ -287,14 +306,15 @@ export function WorkspaceShell({
         })}
       </nav>
 
-      <div className={`border-t border-[var(--border-hairline)] space-y-3 ${compact ? 'p-2.5' : 'p-4'}`}>
+      <div className={`shrink-0 border-t border-[var(--border-hairline)] space-y-3 ${compact ? 'p-2.5' : 'p-4'}`}>
         <button
           type="button"
           onClick={() => handleSelect('profile')}
           className={`w-full flex items-center text-left rounded-lg hover:bg-[var(--bg-surface)]/70 transition-colors ${
             compact ? 'justify-center p-1' : 'gap-3 p-1 -m-1'
           }`}
-          title="Open Profile"
+          disabled={profile?.userRole === 'union_maum'}
+          title={profile?.userRole === 'union_maum' ? 'Union MAUM read-only account' : 'Open Profile'}
         >
           {profile?.photoURL ? (
             <img
@@ -321,9 +341,9 @@ export function WorkspaceShell({
         </button>
 
         {!compact && (
-          <div className="flex items-center justify-between gap-1.5 pt-1">
+          <div className="workspace-theme-picker flex flex-col items-start gap-2 pt-1">
             <span className="text-[11px] text-[var(--text-muted)]">Light theme</span>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-0">
               {LIGHT_THEME_PRESETS.map((preset) => {
                 const selected = theme === 'light' && lightTheme === preset.id;
                 return (
@@ -405,7 +425,7 @@ export function WorkspaceShell({
             className="fixed inset-0 bg-black/40"
             onClick={() => setMobileOpen(false)}
           />
-          <aside className="relative w-64 max-w-[80vw] h-full z-10">
+          <aside ref={drawer} role="dialog" aria-modal="true" aria-label="Workspace navigation" className="workspace-mobile-drawer fixed inset-y-0 left-0 w-72 max-w-[calc(100vw-32px)] h-dvh z-10">
             {renderSidebarContent(false)}
           </aside>
         </div>
@@ -413,21 +433,21 @@ export function WorkspaceShell({
 
       {/* Main Content */}
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="sticky top-0 z-30 bg-[var(--bg-header)]/95 backdrop-blur-sm border-b border-[var(--border-hairline)] px-4 md:px-8 py-3.5 flex items-center justify-between gap-4 no-print transition-colors duration-200">
+        <header className="workspace-page-header sticky top-0 z-30 bg-[var(--bg-header)]/95 backdrop-blur-sm border-b border-[var(--border-hairline)] px-4 md:px-8 py-3.5 flex items-center justify-between gap-4 no-print transition-colors duration-200">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
-              className="lg:hidden p-2 rounded-lg border border-[var(--border-hairline)] text-[var(--text-secondary)]"
+              className="lg:hidden shrink-0 p-2 rounded-lg border border-[var(--border-hairline)] text-[var(--text-secondary)]"
               aria-label="Open navigation"
             >
               <Menu className="w-4 h-4" />
             </button>
             <div className="min-w-0">
-              <div className="text-xs text-[var(--text-muted)] truncate">
+              <div className="text-xs text-[var(--text-muted)] break-words">
                 {breadcrumb}
               </div>
-              <h1 className="text-base md:text-lg font-display font-semibold text-[var(--text-primary)] truncate">
+              <h1 className="text-base md:text-lg font-display font-semibold text-[var(--text-primary)] break-words leading-snug">
                 {pageTitle}
               </h1>
             </div>
@@ -439,7 +459,7 @@ export function WorkspaceShell({
           </div>
         </header>
 
-        <main className="flex-1 p-4 md:p-8 max-w-[1400px] w-full mx-auto">
+        <main className={`workspace-page-content flex-1 p-4 md:p-8 w-full mx-auto ${['quarterly-departments', 'admin-department-forms'].includes(activeRoute) ? 'quarterly-page-content' : 'max-w-[1400px]'}`}>
           {children}
         </main>
       </div>

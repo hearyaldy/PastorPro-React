@@ -1,6 +1,6 @@
 import { createHierarchyLabels } from '../lib/hierarchyLabels';
 import { useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
+import { Building2, ChevronLeft, ChevronRight, Church as ChurchIcon, FileSpreadsheet, Layers, Printer, RefreshCw } from 'lucide-react';
 import { useMissionReports, type ReportSource } from '../hooks/useMissionReports';
 import { aggregateMissionReports, discrepancyExport, discrepancyLabel, reportingAccess, type ReportingLevel, type ReportingScope } from '../lib/missionReporting';
 import { BORANG_B_SECTIONS } from '../lib/borangB';
@@ -32,30 +32,43 @@ export function MissionReportingDashboard(props: Props) {
     if (date.getFullYear() >= 2000 && date.getFullYear() <= 2100) setPeriod(`${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`);
   };
   return <section className="space-y-4" aria-label="Mission reporting">
-    <div className="flex flex-wrap gap-3 items-center">
-      <h3 className="text-base font-semibold mr-auto">Mission Reporting</h3>
-      <button className={control} aria-label="Previous reporting month" onClick={() => move(-1)}><ChevronLeft size={18} /></button>
-      <input className={control} aria-label="Reporting month" type="month" min="2000-01" max="2100-12" value={period} onChange={event => { if (/^\d{4}-\d{2}$/.test(event.target.value)) setPeriod(event.target.value); }} />
-      <button className={control} aria-label="Next reporting month" onClick={() => move(1)}><ChevronRight size={18} /></button>
-      <button className={`${control} inline-flex gap-2 items-center`} onClick={sources.refresh}><RefreshCw size={16} />Refresh</button>
-    </div>
-    <div className="flex flex-wrap gap-3">
-      {access.leadership || access.assignedDistrict || access.assignedChurch ? <label>View <select className={`${control} ml-2`} aria-label="Reporting scope" value={level} onChange={event => {
-        const next = event.target.value as ReportingLevel; setLevel(next);
-        if (next === 'district' && !districtId) setDistrictId(access.districtChoices[0]?.id || '');
-        if (next === 'church' && !churchId) { const church = access.churchChoices[0]; setChurchId(church?.id || ''); setDistrictId(church?.districtId || ''); }
-      }}>
-        {access.leadership && <option value="mission">Mission</option>}
-        {(access.leadership || profile.userRole === 'district_pastor') && access.districtChoices.length > 0 && <option value="district">District</option>}
-        {access.churchChoices.length > 0 && <option value="church">Church</option>}
-      </select></label> : <p className="text-sm">Showing your accessible reports. A district or church assignment is required for broader reporting.</p>}
-      {level !== 'mission' && access.districtChoices.length > 0 && <select className={control} aria-label="Reporting district" value={districtId} onChange={event => { setDistrictId(event.target.value); setChurchId(access.churchChoices.find(church => church.districtId === event.target.value)?.id || ''); }}>
-        {level === 'church' && access.leadership && <option value="">All districts</option>}
-        {access.districtChoices.map(district => <option key={district.id} value={district.id}>{district.name}</option>)}
-      </select>}
-      {level === 'church' && <select className={control} aria-label="Reporting church" value={churchId} onChange={event => setChurchId(event.target.value)}>
-        <option value="" disabled>Select church</option>{allowedChurches.map(church => <option key={church.id} value={church.id}>{church.name}</option>)}
-      </select>}
+    <div className="admin-toolbar">
+      <div className="admin-toolbar-section flex flex-wrap gap-3 items-center">
+        <h3 className="text-base font-semibold mr-auto">Mission Reporting</h3>
+        <div className="admin-month-nav">
+          <button type="button" aria-label="Previous reporting month" onClick={() => move(-1)}><ChevronLeft size={16} /></button>
+          <input aria-label="Reporting month" type="month" min="2000-01" max="2100-12" value={period} onChange={event => { if (/^\d{4}-\d{2}$/.test(event.target.value)) setPeriod(event.target.value); }} />
+          <button type="button" aria-label="Next reporting month" onClick={() => move(1)}><ChevronRight size={16} /></button>
+        </div>
+        <button type="button" className="admin-icon-btn" aria-label="Refresh reports" title="Refresh reports" onClick={sources.refresh}><RefreshCw size={16} /></button>
+      </div>
+      <div className="admin-toolbar-section flex flex-wrap gap-3 items-center">
+        {access.leadership || access.assignedDistrict || access.assignedChurch ? <div className="relative">
+          <Layers className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <select className={`${control} pl-9`} aria-label="Reporting scope" value={level} onChange={event => {
+            const next = event.target.value as ReportingLevel; setLevel(next);
+            if (next === 'district' && !districtId) setDistrictId(access.districtChoices[0]?.id || '');
+            if (next === 'church' && !churchId) { const church = access.churchChoices[0]; setChurchId(church?.id || ''); setDistrictId(church?.districtId || ''); }
+          }}>
+            {access.leadership && <option value="mission">Mission</option>}
+            {(access.leadership || profile.userRole === 'district_pastor') && access.districtChoices.length > 0 && <option value="district">District</option>}
+            {access.churchChoices.length > 0 && <option value="church">Church</option>}
+          </select>
+        </div> : <p className="text-sm">Showing your accessible reports. A district or church assignment is required for broader reporting.</p>}
+        {level !== 'mission' && access.districtChoices.length > 0 && <div className="relative">
+          <Building2 className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <select className={`${control} pl-9`} aria-label="Reporting district" value={districtId} onChange={event => { setDistrictId(event.target.value); setChurchId(access.churchChoices.find(church => church.districtId === event.target.value)?.id || ''); }}>
+            {level === 'church' && access.leadership && <option value="">All districts</option>}
+            {access.districtChoices.map(district => <option key={district.id} value={district.id}>{district.name}</option>)}
+          </select>
+        </div>}
+        {level === 'church' && <div className="relative">
+          <ChurchIcon className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <select className={`${control} pl-9`} aria-label="Reporting church" value={churchId} onChange={event => setChurchId(event.target.value)}>
+            <option value="" disabled>Select church</option>{allowedChurches.map(church => <option key={church.id} value={church.id}>{church.name}</option>)}
+          </select>
+        </div>}
+      </div>
     </div>
     <MissionReportSummary {...props} scope={scope} year={year} month={month} finance={sources.finance} borang={sources.borang} />
   </section>;
@@ -99,14 +112,21 @@ export function MissionReportSummary({ profile, mission, districts, churches, sc
       { title: 'Churches without a visible report', text: model.missingChurches.map(church => church.name).join(', ') || (complete ? 'None' : 'Coverage is not confirmed until both sources are live.') },
     ] });
   return <div className="space-y-5">
-    <div className="flex flex-wrap gap-3 items-center"><p className="font-medium mr-auto">{scopeLabel} · {periodLabel}</p>
-      <button className={control} disabled={loading} onClick={() => setPreview(reportDocument())}>Preview / Print Reporting</button>
-      {access.canCompare && <button className={control} disabled={loading} onClick={() => exportToExcel(`Mission_${year}_${month}`, [
-        { name: 'District Reconciliation', rows: exportRows },
-        { name: 'Ministry', rows: canShowBorang ? Object.entries(model.ministry).map(([key, Total]) => ({ Statistic: labelFor(key), Total })) : [] },
-        { name: 'Missing Churches', rows: model.missingChurches.map(church => ({ Church: church.name, District: labels.district(church.districtId) })) },
-        { name: 'Data Coverage', rows: [{ Source: 'Treasurer', State: sourceLabel(finance) }, { Source: 'Borang B', State: sourceLabel(borang) }] },
-      ])}>Export Excel</button>}
+    <div className="admin-toolbar">
+      <div className="flex flex-wrap gap-3 items-center">
+        <p className="font-medium mr-auto">{scopeLabel} · {periodLabel}</p>
+        <button className={`${control} inline-flex gap-2 items-center`} disabled={loading} onClick={() => setPreview(reportDocument())}>
+          <Printer size={16} /><span>Preview / Print Reporting</span>
+        </button>
+        {access.canCompare && <button className={`${control} inline-flex gap-2 items-center`} disabled={loading} onClick={() => exportToExcel(`Mission_${year}_${month}`, [
+          { name: 'District Reconciliation', rows: exportRows },
+          { name: 'Ministry', rows: canShowBorang ? Object.entries(model.ministry).map(([key, Total]) => ({ Statistic: labelFor(key), Total })) : [] },
+          { name: 'Missing Churches', rows: model.missingChurches.map(church => ({ Church: church.name, District: labels.district(church.districtId) })) },
+          { name: 'Data Coverage', rows: [{ Source: 'Treasurer', State: sourceLabel(finance) }, { Source: 'Borang B', State: sourceLabel(borang) }] },
+        ])}>
+          <FileSpreadsheet size={16} /><span>Export Excel</span>
+        </button>}
+      </div>
     </div>
     <div role="status" className={`rounded-lg p-3 text-sm ${complete ? 'bg-[var(--bg-subtle)]' : 'bg-amber-50 text-amber-900'}`}>
       <p>Treasurer: {sourceLabel(finance)}. Borang B: {sourceLabel(borang)}.</p>

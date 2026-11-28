@@ -60,6 +60,26 @@ helpers in `src/types/index.ts`. Flutter registration and admin update services
 still need full reconciliation of both approval representations and timestamp write requirements before
 the new rules can be released to the shared backend.
 
+## Union MAUM observer extension — 2026-11-28
+
+User-approved behavior: Union MAUM views data for every mission under its assigned
+union and prints report summaries; it cannot create, edit, delete, approve or
+submit records. React normalizes `union_maum`, `unionMAUM` and `unionmaum`, and
+writes `unionMAUM`. `users/{uid}.unionId` must match the canonical union document
+ID. Membership is determined by `missions/{missionId}.unionId`, never by a
+report's supplied union label. Missing assignments/missions fail closed.
+
+Report and hierarchy readers query each matching mission by canonical mission ID.
+No unionId field is added to legacy reports, and no records are migrated. Union
+observers cannot change their own union assignment or inherit write permissions
+from stale district-pastor/treasurer assignments. Mission admins cannot assign or
+manage this union role. Existing profile self-reads remain available for sign-in.
+
+React supports the extension locally. The inspected Flutter enum does not yet
+support `unionMAUM`; it falls back to `UserRole.user`. Coordinate Flutter role
+support before assigning these accounts to companion-app workflows. Deployed
+rules and real stored mission/union assignments remain unverified in this change.
+
 ## Activities
 
 Collection: `activities/{document ID}`. Ownership: `userId`.
@@ -236,3 +256,47 @@ Never point those fixtures at the production project. The checked-in index file
 contains the new mission-scoped audit/request queries, not a complete inventory
 of all production indexes. Merge with the existing deployed index definitions
 during release preparation.
+
+## Admin compatibility additions (local, 2026-11-28)
+
+- `mission_licenses/{missionId}`: Flutter plan/status/cycle, churchCountAtBilling,
+  monthlyAmount, MYR, startDate/expiresAt Timestamps, notes, setupFee/setupFeePaid,
+  billingEmail, updatedBy/updatedAt. Annual monthlyAmount is the actual annual
+  charge; invoices never multiply it again. Unchanged original date Timestamps
+  are retained. Super Admin writes only; own-mission or Union-scoped reads, with
+  Union scope derived from the mission directory even when its missionId differs.
+- `staff`: React writes fullName/name, position/role, missionId/mission,
+  regionId/region and districtId/district aliases together, plus contacts,
+  department, notes, status, isActive and ownership metadata. Unknown original
+  fields survive merge; edits use a transaction revision comparison.
+- `churches`: creators write document id, userId, name/churchName, elderName,
+  elderEmail, elderPhone and classification status in addition to hierarchy,
+  members and active state. Existing ownership and extensions survive edits;
+  district parent mission/region must match.
+- `locationRequests`: readers accept requestedBy/userId, requestedByName/userName,
+  name/churchName and note/notes. Typed region/district and legacy church requests
+  resolve atomically into a directory document whose ID is the request ID and
+  whose originRequestId links back. Approval records targetId, resolvedBy,
+  reviewedBy, resolvedAt and updatedAt. Rules require the matching target through
+  getAfter; a status-only approval is rejected. Legacy pending requests missing
+  missionId need explicit reconciliation before approval.
+- `globalEvents`: dual dateTime Timestamp and startDate/endDate, department/
+  category and notes/description. Existing unknown fields survive. Missionless
+  legacy events need explicit authorized mission selection before editing.
+- `resources`: readers prefer Flutter name/fileUrl/uploadedAt; editors synchronize
+  title/url/createdAt aliases and retain fileName/fileSize/uploaderName/tags,
+  creator and upload Timestamp. Only http/https links are opened.
+- Departments: combine top-level `departments` and
+  `missions/{missionId}/departments`; retain source document path and raw source.
+  New entries use mission subcollections. formUrl/resourceUrl aliases, icon,
+  integer ARGB color and active state round-trip. No automatic migration/dedupe.
+- `settings/emailDomains`: prefer Flutter domains (including an intentional empty
+  list), fallback allowedDomains; explicit saves synchronize both arrays.
+- `admin_activity`: write compatible title/subtitle/type alongside React
+  action/summary/targetType; readers accept both. Mission scope remains required.
+
+New editor merges use transactions to reject stale original snapshots. This is a
+React-side concurrency safeguard; Flutter's independently changing writers still
+require coordination. Root rules and the new administrator account-cleanup
+callable are source changes only and require a reviewed deployment. No live data
+contract verification or production migration was performed.

@@ -1,3 +1,4 @@
+import { reportUserError, userErrorMessage } from './userErrors';
 import { getApp, getApps, initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 import {
@@ -106,7 +107,7 @@ export function handleFirestoreError(
     path,
   };
   console.error('Firestore Error: ', JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
+  throw new Error(userErrorMessage(error));
 }
 
 export function reportListenerError(
@@ -133,5 +134,13 @@ export function reportListenerError(
     path,
   };
   console.error('Firestore Error: ', JSON.stringify(errInfo));
-  return message;
+  return userErrorMessage(error, 'Unable to load this information. Check your connection or contact your mission administrator.');
+}
+
+/** Leaf event handlers report failures without creating an unhandled rejection. */
+export function reportOperationError(error: unknown, operationType: OperationType, path: string | null): void {
+  console.error('Data operation failed:', { operationType, path, error });
+  reportUserError(error, operationType === OperationType.GET || operationType === OperationType.LIST
+    ? 'Unable to load this information. Check your connection and try again.'
+    : 'Unable to complete this change. Your entries have been kept. Check your connection and try again.');
 }

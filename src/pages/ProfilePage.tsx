@@ -1,10 +1,10 @@
 import { useHierarchyLabels } from '../hooks/useHierarchyLabels';
 import React, { useEffect, useMemo, useState } from 'react';
 import { addDoc, collection, onSnapshot, query, serverTimestamp, where } from 'firebase/firestore';
-import { Check, MapPinPlus, Shield, User } from 'lucide-react';
+import { Check, MapPinPlus, Shield, User, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useMission } from '../contexts/MissionContext';
-import { db, handleFirestoreError, OperationType, reportListenerError } from '../lib/firebase';
+import { db, reportOperationError, OperationType, reportListenerError } from '../lib/firebase';
 import { useToast } from '../components/Toast';
 import { ROLE_META } from '../types';
 
@@ -166,7 +166,7 @@ export function ProfilePage() {
       setReqChurch('');
       setReqNotes('');
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, 'locationRequests');
+      return reportOperationError(err, OperationType.CREATE, 'locationRequests');
     } finally {
       setSubmittingReq(false);
     }
@@ -193,7 +193,7 @@ export function ProfilePage() {
             </div>
           )}
           <div className="min-w-0 space-y-1">
-            <h2 className="text-xl font-display font-semibold truncate">
+            <h2 className="text-xl font-display font-semibold break-words">
               {profile.displayName}
             </h2>
             <div className="text-xs text-[var(--text-secondary)] truncate">
@@ -405,7 +405,7 @@ export function ProfilePage() {
               Role permissions: <span className="font-semibold text-[var(--text-primary)]">{ROLE_META[profile.userRole].summary}</span>
             </div>
 
-            <div className="flex items-center justify-between pt-2 gap-3">
+            <div className="flex flex-wrap items-center justify-between pt-2 gap-3">
               <button
                 type="button"
                 onClick={() => setShowLocationModal(true)}
@@ -429,11 +429,11 @@ export function ProfilePage() {
       </div>
 
       {showLocationModal && (
-        <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4">
-          <div className="max-w-md w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 space-y-4">
-            <h2 className="text-base font-display font-semibold">
+        <div role="dialog" aria-modal="true" aria-label="Profile details" className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4">
+          <div className="app-modal-panel max-w-md w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 space-y-4">
+            <div className="flex items-center justify-between gap-3"><h2 className="text-base font-display font-semibold">
               Request Missing Church or District
-            </h2>
+            </h2><button type="button" aria-label="Close dialog" onClick={() => setShowLocationModal(false)} className="shrink-0 p-2 text-[var(--text-secondary)]"><X size={18} /></button></div>
             <p className="text-xs text-[var(--text-secondary)]">
               Submit your congregation details so an administrator can add it to the mission hierarchy.
             </p>

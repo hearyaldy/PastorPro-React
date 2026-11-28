@@ -54,3 +54,29 @@ test('a confirmed request removes only its caller, cleans personal subcollection
   assert.equal((await db.doc('staff/email-linked').get()).data().email, '');
   const job = (await db.doc(`account_deletion_jobs/${uid}`).get()).data(); assert.equal(job.replacement, undefined); assert.equal(job.leaseUntil, undefined);
 });
+
+test('Super Admin cleanup removes target Auth/profile while retaining reports; ordinary callers and protected targets are denied', { timeout: 90000 }, async () => {
+  const suffix = String(Date.now());
+  const operator = `operator-${suffix}`, target = `target-${suffix}`, attacker = `attacker-${suffix}`;
+  for (const uid of [operator, target, attacker]) await auth.createUser({ uid, email: `${uid}@example.com`, emailVerified: true });
+  await db.doc(`users/${operator}`).set({ userRole: 'superAdmin', isActive: true, isApproved: true, approvalStatus: 'approved' });
+  await db.doc(`users/${attacker}`).set({ userRole: 'user', role: 'Super Admin', isActive: true });
+  await db.doc(`users/${target}`).set({ userRole: 'user', isActive: true });
+  await db.doc(`borang_b_reports/retained-${suffix}`).set({ userId: target, userName: 'Target', baptisms: 8, status: 'submitted' });
+  await db.doc(`resources/retained-${suffix}`).set({ uploadedBy: target, uploaderName: 'Target', title: 'Guide' });
+  const token = async uid => {
+    const custom = await auth.createCustomToken(uid);
+    const response = await fetch(`http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}/identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=fake-key`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: custom, returnSecureToken: true }) });
+    return (await response.json()).idToken;
+  };
+  const request = async (uid, targetUid) => fetch(`http://127.0.0.1:5008/${projectId}/asia-southeast1/requestAdminAccountDeletion`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await token(uid)}` }, body: JSON.stringify({ data: { targetUid, confirmation: 'DELETE' } }) });
+  assert.equal((await request(attacker, target)).status, 403);
+  assert.equal((await request(operator, operator)).status, 403);
+  const response = await request(operator, target); assert.equal(response.status, 200, await response.text());
+  await until(async () => (await db.doc(`account_deletion_jobs/${target}`).get()).data()?.status === 'complete');
+  await assert.rejects(auth.getUser(target), e => e.code === 'auth/user-not-found');
+  assert.equal((await db.doc(`users/${target}`).get()).exists, false);
+  const retained = (await db.doc(`borang_b_reports/retained-${suffix}`).get()).data(); assert.equal(retained.baptisms, 8); assert.equal(retained.userName, 'Deleted user');
+  assert.equal((await db.doc(`resources/retained-${suffix}`).get()).data().uploaderName, 'Deleted user');
+  assert.equal((await auth.getUser(operator)).uid, operator);
+});

@@ -14,14 +14,18 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { LIGHT_THEME_PRESETS, useTheme } from '../contexts/ThemeContext';
+import { useToast } from './Toast';
+import { userErrorMessage } from '../lib/userErrors';
 
 export function AuthGate() {
-  const { signInWithGoogle, signInWithEmail, authError, connectionOk } = useAuth();
+  const { signInWithGoogle, signInWithEmail, resetPassword, authError, connectionOk } = useAuth();
   const { theme, lightTheme, toggleTheme, setLightTheme } = useTheme();
+  const { notify } = useToast();
   const [signingIn, setSigningIn] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [emailSubmitting, setEmailSubmitting] = useState(false);
+  const [resetSubmitting, setResetSubmitting] = useState(false);
 
   const handleGoogleSignIn = async () => {
     setSigningIn(true);
@@ -47,10 +51,27 @@ export function AuthGate() {
     }
   };
 
-  const currentHost =
-    typeof window !== 'undefined' ? window.location.hostname : '';
-  const isUnauthorizedDomain =
-    Boolean(authError) && authError!.includes('unauthorized-domain');
+  const handleForgotPassword = async () => {
+    if (!email.trim()) {
+      notify('Enter your email address above, then select "Forgot password?" again.', 'error');
+      return;
+    }
+    setResetSubmitting(true);
+    try {
+      await resetPassword(email);
+      notify('If an account exists for that email, a password reset link has been sent.', 'success');
+    } catch (err) {
+      const code = err && typeof err === 'object' && 'code' in err ? String(err.code || '') : '';
+      // Never reveal whether an account exists for this email.
+      if (code === 'auth/user-not-found') {
+        notify('If an account exists for that email, a password reset link has been sent.', 'success');
+      } else {
+        notify(userErrorMessage(err, 'Unable to send the reset email. Please try again.'), 'error');
+      }
+    } finally {
+      setResetSubmitting(false);
+    }
+  };
 
   return (
     <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex flex-col">
@@ -122,11 +143,6 @@ export function AuthGate() {
           {authError && (
             <div className="p-4 rounded-lg border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/30 text-sm text-red-800 dark:text-red-200 space-y-1.5">
               <div>{authError}</div>
-              {isUnauthorizedDomain && currentHost && (
-                <div className="text-xs leading-relaxed">
-                  Add <span className="font-mono-tabular font-semibold">{currentHost}</span> under Firebase Console → Authentication → Settings → Authorized domains, or sign in with your Email & Password account below.
-                </div>
-              )}
             </div>
           )}
 
@@ -152,6 +168,8 @@ export function AuthGate() {
               <div className="relative">
                 <Mail className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
+                  aria-label="Email address"
+                  autoComplete="username"
                   type="email"
                   required
                   value={email}
@@ -163,6 +181,8 @@ export function AuthGate() {
               <div className="relative">
                 <Lock className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
+                  aria-label="Password"
+                  autoComplete="current-password"
                   type="password"
                   required
                   value={password}
@@ -170,6 +190,16 @@ export function AuthGate() {
                   placeholder="Password"
                   className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
                 />
+              </div>
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={handleForgotPassword}
+                  disabled={resetSubmitting}
+                  className="text-xs font-medium text-[var(--accent-primary)] hover:underline disabled:opacity-60"
+                >
+                  {resetSubmitting ? 'Sending reset link...' : 'Forgot password?'}
+                </button>
               </div>
               <button
                 type="submit"

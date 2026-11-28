@@ -1,288 +1,32 @@
-import React, { useState } from 'react';
-import {
-  addDoc,
-  collection,
-  deleteDoc,
-  doc,
-  serverTimestamp,
-  updateDoc,
-} from 'firebase/firestore';
-import { ExternalLink, Plus, Trash2, X } from 'lucide-react';
+import { reportUserError } from '../lib/userErrors';
+import { useState } from 'react';
+import { collection, deleteDoc, doc, serverTimestamp } from 'firebase/firestore';
 import { useAuth } from '../contexts/AuthContext';
 import { useMission } from '../contexts/MissionContext';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
-import { useToast } from '../components/Toast';
+import { db } from '../lib/firebase';
+import { saveAdminRecord, safeResourceUrl } from '../lib/adminData';
+import { hasAlias } from '../lib/missionReporting';
+import { useHierarchyLabels } from '../hooks/useHierarchyLabels';
+import { BookOpen, Users, GraduationCap, Heart, Church as ChurchIcon, Baby, Landmark, Clock, HandHeart, LayoutDashboard } from 'lucide-react';
 import type { Department } from '../types';
-
+const icons = { dashboard: LayoutDashboard, person: Users, group: Users, school: GraduationCap, book: BookOpen, child_care: Baby, account_balance: Landmark, access_time: Clock, volunteer_activism: HandHeart, woman: Heart, family_restroom: Users, local_hospital: Heart, message: BookOpen, person_pin: Users };
+const blank = () => ({ name: '', missionId: '', resourceUrl: '', secondaryUrl: '', description: '', directorName: '', code: '', icon: 'dashboard', color: '#673ab7', isActive: true });
 export function DepartmentsPage() {
-  const { profile, capabilities } = useAuth();
-  const { departments, missions, logAdminActivity } = useMission();
-  const { notify } = useToast();
-
-  const [modalOpen, setModalOpen] = useState(false);
-  const [editing, setEditing] = useState<Department | null>(null);
-  const [name, setName] = useState('');
-  const [code, setCode] = useState('');
-  const [directorName, setDirectorName] = useState('');
-  const [resourceUrl, setResourceUrl] = useState('');
-  const [secondaryUrl, setSecondaryUrl] = useState('');
-  const [description, setDescription] = useState('');
-  const [saving, setSaving] = useState(false);
-
-  const openCreate = () => {
-    setEditing(null);
-    setName('');
-    setCode('');
-    setDirectorName('');
-    setResourceUrl('');
-    setSecondaryUrl('');
-    setDescription('');
-    setModalOpen(true);
-  };
-
-  const openEdit = (dept: Department) => {
-    setEditing(dept);
-    setName(dept.name);
-    setCode(dept.code || '');
-    setDirectorName(dept.directorName || '');
-    setResourceUrl(dept.resourceUrl || '');
-    setSecondaryUrl(dept.secondaryUrl || '');
-    setDescription(dept.description || '');
-    setModalOpen(true);
-  };
-
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!profile || !name.trim()) return;
-    setSaving(true);
-    const missionId = profile.missionId || missions[0]?.id || 'sam_sabah';
-
-    const payload = {
-      missionId,
-      name: name.trim().slice(0, 120),
-      code: code.trim().slice(0, 32),
-      directorName: directorName.trim().slice(0, 120),
-      resourceUrl: resourceUrl.trim().slice(0, 500),
-      secondaryUrl: secondaryUrl.trim().slice(0, 500),
-      description: description.trim().slice(0, 600),
-      isActive: true,
-      updatedAt: serverTimestamp(),
-    };
-
-    try {
-      if (editing) {
-        await updateDoc(doc(db, 'departments', editing.id), payload);
-        await logAdminActivity('UPDATE_DEPARTMENT', 'departments', `Updated ${name}`, editing.id);
-        notify('Department updated.', 'success');
-      } else {
-        const ref = await addDoc(collection(db, 'departments'), {
-          ...payload,
-          createdAt: serverTimestamp(),
-        });
-        await logAdminActivity('CREATE_DEPARTMENT', 'departments', `Created ${name}`, ref.id);
-        notify('Department added.', 'success');
-      }
-      setModalOpen(false);
-    } catch (err) {
-      handleFirestoreError(
-        err,
-        editing ? OperationType.UPDATE : OperationType.CREATE,
-        editing ? `departments/${editing.id}` : 'departments',
-      );
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleDelete = async (dept: Department) => {
-    try {
-      await deleteDoc(doc(db, 'departments', dept.id));
-      await logAdminActivity('DELETE_DEPARTMENT', 'departments', `Removed ${dept.name}`, dept.id);
-      notify('Department removed.', 'info');
-    } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `departments/${dept.id}`);
-    }
-  };
-
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <p className="text-sm text-[var(--text-secondary)]">
-          Church ministry departments, leadership contacts, and official resource portals.
-        </p>
-        {capabilities.canManageDepartments && (
-          <button
-            type="button"
-            onClick={openCreate}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-lg bg-[var(--accent-primary)] text-white self-start"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Add Department</span>
-          </button>
-        )}
-      </div>
-
-      {departments.length === 0 ? (
-        <div className="border border-[var(--border-hairline)] rounded-xl bg-[var(--bg-surface)] p-10 text-center text-sm text-[var(--text-muted)]">
-          No departments configured yet.
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {departments.map((dept) => (
-            <div
-              key={dept.id}
-              className="border border-[var(--border-hairline)] rounded-xl bg-[var(--bg-surface)] p-5 flex flex-col justify-between gap-4"
-            >
-              <div className="space-y-2">
-                <div className="text-xs text-[var(--text-muted)]">
-                  {dept.code || 'DEPT'} · {dept.directorName || 'Mission Department'}
-                </div>
-                <h2 className="text-base font-display font-semibold">{dept.name}</h2>
-                <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-                  {dept.description || 'Departmental resources and program guides.'}
-                </p>
-              </div>
-
-              <div className="pt-3 border-t border-[var(--border-hairline)] flex items-center justify-between gap-2">
-                <div className="flex items-center gap-3">
-                  {dept.resourceUrl && (
-                    <a
-                      href={dept.resourceUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-xs font-medium text-[var(--accent-primary)] hover:underline"
-                    >
-                      <span>Portal</span>
-                      <ExternalLink className="w-3 h-3" />
-                    </a>
-                  )}
-                  {dept.secondaryUrl && (
-                    <a
-                      href={dept.secondaryUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-xs font-medium text-[var(--text-secondary)] hover:underline"
-                    >
-                      <span>Guide</span>
-                      <ExternalLink className="w-3 h-3" />
-                    </a>
-                  )}
-                </div>
-
-                {capabilities.canManageDepartments && (
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => openEdit(dept)}
-                      className="text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                    >
-                      Edit
-                    </button>
-                    {capabilities.canManageHierarchy && (
-                      <button
-                        type="button"
-                        onClick={() => handleDelete(dept)}
-                        className="p-1 text-red-600 dark:text-red-400"
-                        aria-label="Delete department"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {modalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-          <div className="max-w-md w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden">
-            <div className="px-6 py-4 border-b border-[var(--border-hairline)] flex items-center justify-between">
-              <h2 className="text-base font-display font-semibold">
-                {editing ? 'Edit Department' : 'Add Department'}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setModalOpen(false)}
-                className="p-1 text-[var(--text-muted)]"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <form onSubmit={handleSave} className="p-6 space-y-3.5">
-              <input
-                type="text"
-                required
-                placeholder="Department name *"
-                maxLength={120}
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                className="w-full px-3 py-2 text-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
-              />
-              <div className="grid grid-cols-2 gap-3">
-                <input
-                  type="text"
-                  placeholder="Code (e.g. SSPM)"
-                  maxLength={32}
-                  value={code}
-                  onChange={(e) => setCode(e.target.value)}
-                  className="px-3 py-2 text-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
-                />
-                <input
-                  type="text"
-                  placeholder="Director name"
-                  maxLength={120}
-                  value={directorName}
-                  onChange={(e) => setDirectorName(e.target.value)}
-                  className="px-3 py-2 text-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
-                />
-              </div>
-              <input
-                type="url"
-                placeholder="Primary Resource URL (https://...)"
-                maxLength={500}
-                value={resourceUrl}
-                onChange={(e) => setResourceUrl(e.target.value)}
-                className="w-full px-3 py-2 text-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
-              />
-              <input
-                type="url"
-                placeholder="Secondary URL (optional)"
-                maxLength={500}
-                value={secondaryUrl}
-                onChange={(e) => setSecondaryUrl(e.target.value)}
-                className="w-full px-3 py-2 text-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
-              />
-              <textarea
-                rows={3}
-                placeholder="Description"
-                maxLength={600}
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                className="w-full px-3 py-2 text-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
-              />
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 text-xs font-medium rounded-lg border border-[var(--border-hairline)]"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="px-4 py-2 text-xs font-medium rounded-lg bg-[var(--accent-primary)] text-white"
-                >
-                  {saving ? 'Saving...' : 'Save Department'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-    </div>
-  );
+  const { profile, capabilities } = useAuth(); const { departments, missions, departmentError } = useMission(); const labels = useHierarchyLabels();
+  const [mission, setMission] = useState(''), [search, setSearch] = useState(''), [inactive, setInactive] = useState(false), [draft, setDraft] = useState<ReturnType<typeof blank> | null>(null), [existing, setExisting] = useState<Department | null>(null), [error, setError] = useState(''), [busy, setBusy] = useState(false);
+  if (!profile) return null;
+  const allowed = missions.filter(m => ['super_admin','admin'].includes(profile.userRole) || hasAlias(profile.missionId,m));
+  const visible = departments.filter(d => (!mission || d.missionId === mission) && (inactive || d.isActive) && `${d.name} ${d.description || ''}`.toLowerCase().includes(search.toLowerCase()));
+  const open = (d: Department | null) => { setExisting(d);setError('');setDraft(d ? { ...blank(), name:d.name,missionId:missions.find(m=>hasAlias(d.missionId,m))?.id || d.missionId,resourceUrl:d.resourceUrl || '',secondaryUrl:d.secondaryUrl || '',description:d.description || '',directorName:d.directorName || '',code:d.code || '',icon:d.icon || 'dashboard',color:d.color === undefined ? '#673ab7' : `#${(d.color >>> 0).toString(16).padStart(8,'0').slice(-6)}`,isActive:d.isActive } : { ...blank(),missionId:allowed[0]?.id || '' }); };
+  const link = (url: string | undefined) => { try { return safeResourceUrl(url || ''); } catch { return ''; } };
+  return <section className="admin-panel space-y-5"><div><h2>Mission departments</h2><p>Department contacts and form links. Quarterly report templates are managed separately in the report form builder.</p></div><div className="admin-controls"><label>Department mission<select value={mission} onChange={e=>setMission(e.target.value)}><option value="">All visible missions</option>{missions.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</select></label><label>Search departments<input value={search} onChange={e=>setSearch(e.target.value)} /></label><label className="admin-check"><input type="checkbox" checked={inactive} onChange={e=>setInactive(e.target.checked)} />Show inactive departments</label>{capabilities.canManageDepartments && <button onClick={()=>open(null)}>Add Department</button>}</div>{departmentError && <p role="alert" className="admin-error">{departmentError}</p>}{error && <p role="alert" className="admin-error">{error}</p>}
+    <div className="admin-record-grid">{visible.map(d=>{ const Icon=icons[d.icon as keyof typeof icons] || ChurchIcon;return <article key={d.sourcePath || d.id} className="admin-record-card"><div className="flex items-center gap-3"><Icon size={28} style={{color:d.color === undefined ? 'var(--accent-primary)' : `#${(d.color>>>0).toString(16).padStart(8,'0').slice(-6)}`}} /><h3>{d.name}</h3></div><p>{labels.mission(d.missionId)} · {d.isActive?'Active':'Inactive'} · {d.sourcePath?.startsWith('missions/')?'Mission directory':'Legacy directory'}</p><p>{d.description}</p><p>{d.directorName || 'No director supplied'}</p><div className="admin-actions">{link(d.resourceUrl) && <a href={link(d.resourceUrl)} target="_blank" rel="noreferrer" className="inline-flex border rounded-lg px-4 py-3">Open department form</a>}{link(d.secondaryUrl) && <a href={link(d.secondaryUrl)} target="_blank" rel="noreferrer" className="inline-flex border rounded-lg px-4 py-3">Additional resource</a>}{capabilities.canManageDepartments && allowed.some(m=>hasAlias(d.missionId,m)) && <button onClick={()=>open(d)}>Edit department</button>}{['super_admin','admin'].includes(profile.userRole) && <button disabled={busy} onClick={async()=>{if(!confirm(`Delete the directory entry for ${d.name}? Quarterly forms and submitted responses are retained.`))return;setBusy(true);try{await deleteDoc(doc(db,d.sourcePath || `departments/${d.id}`));}catch(err){setError(reportUserError(err));}finally{setBusy(false);}}}>Delete department entry</button>}</div></article>;})}</div>{!visible.length && <p>No departments match these filters.</p>}
+    {draft && <div className="admin-modal-backdrop" role="dialog" aria-modal="true" aria-label="Department details"><form className="admin-modal app-modal-panel" onSubmit={async e=>{e.preventDefault();if(busy)return;setBusy(true);setError('');try{
+      if(!allowed.some(m=>m.id===draft.missionId))throw new Error('Select a permitted mission.');
+      const formUrl=draft.resourceUrl.trim()?safeResourceUrl(draft.resourceUrl):'',secondary=draft.secondaryUrl.trim()?safeResourceUrl(draft.secondaryUrl):'';
+      const path=existing?.sourcePath || doc(collection(db,'missions',draft.missionId,'departments')).path;
+      const data={missionId:draft.missionId,mission:draft.missionId,name:draft.name.trim(),formUrl,resourceUrl:formUrl,secondaryUrl:secondary,icon:draft.icon,color:parseInt(`ff${draft.color.slice(1)}`,16),description:draft.description.trim(),directorName:draft.directorName.trim(),code:draft.code.trim(),isActive:draft.isActive,createdAt:existing?.sourceData?.createdAt || serverTimestamp()};
+      await saveAdminRecord(db,path,data,existing?.sourceData || null);setDraft(null);
+    }catch(err){setError(reportUserError(err));}finally{setBusy(false);}}}><header><h3>{existing?'Edit department':'Add Department'}</h3><button type="button" disabled={busy} aria-label="Close dialog" onClick={()=>setDraft(null)}>Close</button></header><div className="admin-form-grid"><label>Department name<input required maxLength={120} value={draft.name} onChange={e=>setDraft({...draft,name:e.target.value})} /></label><label>Assigned department mission<select required disabled={!!existing} value={draft.missionId} onChange={e=>setDraft({...draft,missionId:e.target.value})}><option value="">Choose mission</option>{allowed.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</select></label><label>Department form URL<input type="url" maxLength={500} value={draft.resourceUrl} onChange={e=>setDraft({...draft,resourceUrl:e.target.value})} /></label><label>Additional URL<input type="url" maxLength={500} value={draft.secondaryUrl} onChange={e=>setDraft({...draft,secondaryUrl:e.target.value})} /></label><label>Director name<input maxLength={120} value={draft.directorName} onChange={e=>setDraft({...draft,directorName:e.target.value})} /></label><label>Department code<input maxLength={32} value={draft.code} onChange={e=>setDraft({...draft,code:e.target.value})} /></label><label>Department icon<select value={draft.icon} onChange={e=>setDraft({...draft,icon:e.target.value})}>{[...new Set([draft.icon,...Object.keys(icons)])].map(i=><option key={i}>{i}</option>)}</select></label><label>Department color<input type="color" value={draft.color} onChange={e=>setDraft({...draft,color:e.target.value})} /></label></div><label>Department description<textarea maxLength={600} value={draft.description} onChange={e=>setDraft({...draft,description:e.target.value})} /></label><label className="admin-check"><input type="checkbox" checked={draft.isActive} onChange={e=>setDraft({...draft,isActive:e.target.checked})} />Department active</label><p>Existing entries are updated in their original directory. New entries use the selected mission directory.</p>{error && <p role="alert" className="admin-error">{error}</p>}<footer><button type="button" disabled={busy} onClick={()=>setDraft(null)}>Cancel</button><button className="admin-primary" disabled={busy}>{busy?'Saving…':'Save Department'}</button></footer></form></div>}
+  </section>;
 }

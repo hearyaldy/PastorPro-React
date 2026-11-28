@@ -1,3 +1,4 @@
+import { AdminEventsPanel } from '../components/admin/AdminEventsPanel';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   addDoc,
@@ -7,12 +8,14 @@ import {
   onSnapshot,
   query,
   serverTimestamp,
+  Timestamp,
   where,
 } from 'firebase/firestore';
 import { ChevronLeft, ChevronRight, Globe, Plus, Trash2, X } from 'lucide-react';
+import { listenMissionData } from '../lib/queryScope';
 import { useAuth } from '../contexts/AuthContext';
 import { useMission } from '../contexts/MissionContext';
-import { db, handleFirestoreError, OperationType, reportListenerError } from '../lib/firebase';
+import { db, reportOperationError, OperationType, reportListenerError } from '../lib/firebase';
 import { formatIsoDate, MONTHS } from '../lib/exportUtils';
 import { useToast } from '../components/Toast';
 import type { Appointment, CalendarEvent } from '../types';
@@ -40,11 +43,7 @@ export function CalendarEventsPage() {
   useEffect(() => {
     if (!profile) return;
     const unsubs = [
-      onSnapshot(
-        query(
-          collection(db, 'events'),
-          where('userId', '==', profile.uid),
-        ),
+      listenMissionData(db, 'events', profile,
         (snap) => {
           const items = snap.docs
             .map((d) => ({
@@ -57,12 +56,9 @@ export function CalendarEventsPage() {
         (err) => {
           reportListenerError(err, OperationType.LIST, 'events');
         },
+        query(collection(db, 'events'), where('userId', '==', profile.uid)),
       ),
-      onSnapshot(
-        query(
-          collection(db, 'appointments'),
-          where('userId', '==', profile.uid),
-        ),
+      listenMissionData(db, 'appointments', profile,
         (snap) => {
           const items = snap.docs
             .map((d) => ({
@@ -75,6 +71,7 @@ export function CalendarEventsPage() {
         (err) => {
           reportListenerError(err, OperationType.LIST, 'appointments');
         },
+        query(collection(db, 'appointments'), where('userId', '==', profile.uid)),
       ),
     ];
     return () => unsubs.forEach((u) => u());
@@ -136,7 +133,7 @@ export function CalendarEventsPage() {
 
   const handleCreateEvent = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!profile || !title.trim()) return;
+    if (!profile || profile.userRole === 'union_maum' || !title.trim()) return;
     setSaving(true);
     try {
       if (eventScope === 'global' && capabilities.canManageGlobalEvents) {
@@ -144,6 +141,7 @@ export function CalendarEventsPage() {
           missionId: profile.missionId || 'sam_sabah',
           title: title.trim().slice(0, 160),
           category: category.trim().slice(0, 64),
+          department: category.trim().slice(0, 64), dateTime: Timestamp.fromDate(new Date(`${startDate}T00:00:00`)), notes: description.trim().slice(0,2000),
           startDate,
           endDate: endDate || startDate,
           location: location.trim().slice(0, 160),
@@ -182,7 +180,7 @@ export function CalendarEventsPage() {
       setLocation('');
       setDescription('');
     } catch (err) {
-      handleFirestoreError(
+      return reportOperationError(
         err,
         OperationType.CREATE,
         eventScope === 'global' ? 'global_events' : 'events',
@@ -193,11 +191,12 @@ export function CalendarEventsPage() {
   };
 
   const handleDeleteLocal = async (id: string) => {
+    if (profile?.userRole === 'union_maum') return;
     try {
       await deleteDoc(doc(db, 'events', id));
       notify('Local event removed.', 'info');
     } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `events/${id}`);
+      return reportOperationError(err, OperationType.DELETE, `events/${id}`);
     }
   };
 
@@ -206,12 +205,13 @@ export function CalendarEventsPage() {
       await deleteDoc(doc(db, 'global_events', id));
       notify('Global event removed.', 'info');
     } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `global_events/${id}`);
+      return reportOperationError(err, OperationType.DELETE, `global_events/${id}`);
     }
   };
 
   return (
     <div className="space-y-6">
+      <AdminEventsPanel />
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <button
@@ -235,14 +235,14 @@ export function CalendarEventsPage() {
           </button>
         </div>
 
-        <button
+        {profile?.userRole !== 'union_maum' && <button
           type="button"
           onClick={() => setModalOpen(true)}
           className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-lg bg-[var(--accent-primary)] text-white hover:bg-[var(--accent-hover)] self-start sm:self-auto"
         >
           <Plus className="w-3.5 h-3.5" />
           <span>Add Event</span>
-        </button>
+        </button>}
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
@@ -314,7 +314,7 @@ export function CalendarEventsPage() {
                         {formatIsoDate(g.startDate)} · {g.location || 'Mission-wide'}
                       </div>
                     </div>
-                    {capabilities.canManageGlobalEvents && (
+                    {profile && ['super_admin', 'admin'].includes(profile.userRole) && (
                       <button
                         type="button"
                         onClick={() => handleDeleteGlobal(g.id)}
@@ -348,14 +348,14 @@ export function CalendarEventsPage() {
                         {formatIsoDate(ev.startDate)} · {ev.category}
                       </div>
                     </div>
-                    <button
+                    {profile?.userRole !== 'union_maum' && <button
                       type="button"
                       onClick={() => handleDeleteLocal(ev.id)}
                       className="p-1 text-red-600 dark:text-red-400 shrink-0"
                       aria-label="Delete local event"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    </button>}
                   </div>
                 ))
               )}
@@ -365,15 +365,15 @@ export function CalendarEventsPage() {
       </div>
 
       {modalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-          <div className="max-w-md w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden">
+        <div role="dialog" aria-modal="true" aria-label="Calendar event" className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+          <div className="app-modal-panel max-w-md w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden">
             <div className="px-6 py-4 border-b border-[var(--border-hairline)] flex items-center justify-between">
               <h2 className="text-base font-display font-semibold">Schedule Calendar Event</h2>
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
                 className="p-1 text-[var(--text-muted)]"
-              >
+               aria-label="Close dialog">
                 <X className="w-4 h-4" />
               </button>
             </div>

@@ -1,7 +1,7 @@
 # React and Flutter synchronization fix plan
 
 Created: 2026-11-27 (Asia/Bangkok)
-Last updated: 2026-11-27 (Asia/Bangkok)
+Last updated: 2026-11-28 (Asia/Bangkok)
 
 ## Objective and decisions
 
@@ -200,6 +200,32 @@ with a concrete explanation. Mark Complete only when all completion requirements
 for that phase are verified. Reopen a completed phase if a regression is found.
 
 ## Change log
+
+- 2026-11-28: Compared Flutter's active ImprovedAdminDashboard, utilities and
+  linked management screens with the current React working tree. Recorded missing
+  licensing/invoices, richer staff/church management, import/diagnostic tools,
+  incomplete request approval and shared-field mismatches in the Flutter admin
+  parity checkpoint below. Existing React approvals, hierarchy, role/premium
+  controls, domain settings and report-form builder are accounted for. This was
+  a read-only implementation review; no app features or production data changed.
+
+- 2026-11-28: Implemented the user's clarified Union MAUM policy locally: view
+  missions under the assigned union, print summaries, and deny all data writes.
+  Split observer reads from admin writes, restored mission-admin isolation,
+  protected observer assignment, added directory-driven per-mission listeners,
+  mission selection, report browsing and read-only controls. Role-first permission
+  checks also resolve the financial edit evaluation-limit failures. Validation:
+  see the Union MAUM implementation checkpoint below. No production deployment,
+  record migration, account role assignment or Flutter edits performed.
+
+- 2026-11-28: Fast-forwarded React main from `62d7b0e` to `e38818a`
+  and reviewed the eight incoming files. TypeScript, 37 unit tests and production
+  build pass. Root emulator suite: 34/38 pass; both mission-admin spellings fail
+  cross-mission isolation, and two financial edit tests hit the 1000-expression
+  rules limit. Source review also finds the new read-only Union MAUM role inherits
+  mission-admin write permissions and is absent from Flutter's role enum. See
+  the pull comparison checkpoint below. No fixes, production writes or deployment
+  were performed; only this tracker was edited after the pull.
 
 - 2026-11-27: Compared the current Flutter My Mission reporting dashboard with
   React's directory page. Recorded missing YTD finances, monthly reconciliation,
@@ -595,3 +621,605 @@ Current destinations and publication instructions: `LANDING_PAGE.md`.
 - [x] GitHub Pages built `5f2873d`; live JavaScript/CSS match the tested artifact
       byte-for-byte. Live Pages navigation/dark-mode/public-route checks pass.
 - [ ] Verify the signed-in report flow with the user's own account.
+
+## Git pull comparison checkpoint — 2026-11-28
+
+- [x] Fetch and fast-forward React main from `62d7b0e` to `e38818a` without
+      conflicts; the React working tree was clean before the pull.
+- [x] Compare incoming role/type/query/reporting/rules changes, OAuth config,
+      currency formatter and added `bun.lock`. npm and `package-lock.json` remain
+      the declared package-manager baseline; incoming changes add a second lockfile.
+- [x] Run TypeScript, 37 unit tests and production build successfully. Existing
+      bundle-size and Vite config warnings remain. Root rules/storage emulator
+      suite completes with 34 passes and 4 failures using demo fixtures only.
+- [ ] Restore mission isolation: `isDistrictFinancialReader` now accepts every
+      mission admin without checking the record's mission. It grants reads in
+      both financial and quarterly collections. Existing `mission_admin` and
+      `missionAdmin` cross-mission denial tests now fail because reads succeed.
+- [ ] Reconcile Union MAUM read-only intent with backend authorization:
+      `isMissionAdminFor` grants this role access across missions and is reused
+      by hierarchy, department, financial/FAM and legacy quarterly write rules.
+      UI restrictions alone do not enforce the documented read-only role.
+- [ ] Resolve two financial storage edit failures: canonical edit and existing
+      Flutter UUID edit exceed Firestore's 1000-expression evaluation limit.
+      The prior commit was not rerun, so attribution of these failures to this
+      pull versus an existing issue remains unverified.
+- [ ] Agree on cross-client handling of the new role. React writes `unionMAUM`;
+      the inspected Flutter `UserRole` enum has no matching value and its reader
+      falls back to `UserRole.user`. No shared-role contract change is agreed
+      by this comparison.
+
+Flutter was inspected read-only, not pulled or edited. Its existing modification
+to `lib/screens/admin/mission_license_list_screen.dart` was preserved. No live
+rules, authenticated flows or production records were checked in this review.
+Phases 3 and 4 remain In progress; these findings do not complete any phase.
+
+## Union MAUM read-only reporting — 2026-11-28
+
+- [x] Record the user's policy: view all mission data within the assigned union;
+      no creation, modification, deletion, approval or submission; summary printing
+      stays available. Record the explicit role extension in `SYNC_DATA_CONTRACT.md`.
+- [x] Enforce union membership through the mission directory and an admin-managed
+      user unionId. Reject outside/unassigned missions, stale assignments,
+      previously owned foreign reports and inactive/unapproved observers.
+- [x] Remove Union MAUM from mission-admin write helpers, deny personal/report
+      writes and self-assignment changes, and prevent mission-admin role grants.
+      Restore mission-admin financial/quarterly read isolation. Reorder role checks
+      so the existing canonical financial edit tests stay within rules limits.
+- [x] Read union reports and directory records using one server query per mission;
+      stop replaced subscriptions and clear results on revoked scope/read errors.
+      Preserve loading/cache indicators. No new report fields or migrations.
+- [x] Add Union mission selection in My Mission and mission filters in quarterly
+      responses. Retain financial/FAM, Borang B and quarterly summary exports/PDFs.
+      The observer overview opens mission reporting; hide submission/admin flows,
+      disable financial inputs/saves, replace quarterly Fill with View responses,
+      and keep the calendar scoped and read-only.
+- [x] Validate 45 root-rule/storage emulator tests, including three stored-role
+      spellings, 19 mission-data collections, write/outside-union denials and live
+      subscription removal when a mission moves to another union. The prior
+      cross-mission and financial edit failures now pass.
+- [x] Final verification: 39 unit tests, TypeScript and production build pass;
+      four Chrome browser tests pass for mission reporting, Union read-only
+      summary/PDF contents, department submission and form builder regression.
+      Whitespace checks pass. Existing Vite configuration and bundle-size warnings
+      remain. Validation uses local fixtures, with no production writes.
+- [ ] Verify actual union assignments, legacy mission references and signed-in
+      user behavior; records lacking canonical mission IDs need reviewed
+      compatibility handling rather than a broad read bypass.
+- [ ] Coordinate Flutter enum/role handling. Flutter remains unchanged and still
+      interprets `unionMAUM` as a regular user.
+- [ ] Deploy the reviewed app/rules through a separately authorized release.
+      This change only prepares local code; it does not alter production rules.
+
+Main changed files: `firestore.rules`, `queryScope.ts`, `missionReporting.ts`,
+`MissionContext.tsx`, report hooks/pages, workspace navigation and tests. The
+broader synchronization phases remain In progress.
+
+Final read-only Flutter status also shows concurrent modifications to
+`firestore.indexes.json`, `lib/screens/department_reports/department_summary_screen.dart`
+and `lib/services/church_service.dart`, alongside the existing mission license
+screen change. All were preserved; this task made no Flutter edits.
+
+## Flutter license review — 2026-11-28
+
+- [x] Review the model, service, provider, status card, management screen, routes,
+      dashboard hooks and local rules, preserving concurrent Flutter edits.
+      Phase 1 is record-keeping only: Standard/Premium, trial/active/expired/
+      cancelled, monthly/annual cycle, suggested monthly pricing, manual override,
+      dates and notes. It does not enforce payments, renewals or feature gating.
+- [x] Targeted Dart analysis of the five license files: no issues found.
+- [x] Run five demo-emulator audit checks against a fixed local Flutter rules
+      snapshot. Baseline mission-admin license write denial passes. Confirmed:
+      ordinary users can set `role: 'Super Admin'` via the alternate self-update
+      rule and then write licenses; inactive/unapproved Super Admins can write
+      invalid licenses for nonexistent missions; own-mission ordinary users can
+      read the entire license including notes. These are vulnerability
+      reproductions, not evidence that permissions are safe.
+- [x] Observe a concurrent Flutter `firestore.rules` edit granting Union MAUM
+      admin-equivalent access. The snapshot audit confirms this role cannot write
+      licenses directly but can write missions outside its union, contradicting
+      the agreed observer policy. No Flutter files were edited by this review.
+- [ ] Fix the privilege-escalation path and reconcile observer/approval rules;
+      validate schema, mission existence, amounts, dates and actor attribution.
+- [ ] Add license stream error/loading states. The management screen ignores
+      `isLoadingAll`, so unloaded/failed data appears as no license; the provider
+      has no onError or sign-out reset, and can retain prior account/mission data.
+- [ ] Fix notes clearing (`copyWith(notes: null)` retains old notes), validate
+      numeric/date input, and detect stale simultaneous edits. Active licenses
+      with past expiry remain labelled Active; sub-day expiry uses truncated days.
+- [ ] Reconcile canonical mission IDs for own-license lookup and implement React
+      license readers/UI/rules before claiming cross-client license support.
+      React currently has no `mission_licenses` rule; do not deploy root rules as
+      a license compatibility fix without reconciling the live baseline.
+
+Temporary audit artifacts: `/private/tmp/pastorpro-license-audit.cjs`,
+`/private/tmp/pastorpro-flutter-license-rules.snapshot` and
+`/private/tmp/pastorpro-license-audit.log`. Live deployed permissions and stored
+license records were not inspected, and no production writes/deployment occurred.
+
+## Mobile controls and Borang B redesign — 2026-11-28
+
+- [x] Review React workspace controls at 320, 390 and 768 pixels with touch input,
+      using verified demo Auth accounts and Firestore fixtures. Cover all 17 main
+      navigation pages plus reporting and administration subtabs (87 page/width
+      states). Preserve all existing Union MAUM and unrelated working-tree work.
+- [x] Increase mobile/tablet buttons, selects and expandable headings to at least
+      44px touch targets; improve input sizing and focus visibility. Wrap segmented
+      navigation/actions in ministry, report browsing, approvals, staff and profile.
+      Center icon controls and add missing close/delete labels.
+- [x] Fix the drawer viewport/scroll constraints, lock background scrolling,
+      trap keyboard focus, close with Escape and restore focus. Keep theme choices
+      reachable and make the read-only Union account control explicitly disabled.
+- [x] Bound activity, ministry, department, calendar, profile and admin dialogs to
+      the viewport with scrolling. Verify footer actions and close controls at
+      320x640. Keep financial/FAM drawer and PDF controls reachable.
+- [x] Fix clipped table actions in hierarchy, union, mission, region, district and
+      staff views by adding contained horizontal scrolling. Mobile Borang B history
+      now uses record cards with directly accessible Open Record controls.
+- [x] Redesign Borang B with reporter/mission/district context, clear period and
+      save state, visible live statistics, desktop section guide, compact question
+      grids, field/section guidance, optional-note counters and per-section review
+      editing. Preserve canonical fields, document IDs, autosave, submission,
+      conflict/duplicate safeguards and unsaved-navigation protection.
+- [x] Full-workspace testing exposed directory list rules that required field-type
+      proofs unsupported by collection queries, hiding valid directory names.
+      Remove those read-time shape checks while preserving the existing signed-in
+      and union scope checks; writes retain validation. Add a directory-list
+      emulator regression test. These local root rules were not deployed.
+- [x] Browser fixture edits an existing demo Borang B report, checks persisted
+      membership after reload, downloads a PDF, and exercises mobile light/dark and
+      desktop layouts. Inspect the generated screenshots. No production accounts
+      or reports are used; conditional REST writes are redirected to the emulator.
+- [x] Final strict mobile suite: 3 tests pass, including 87 page/subtab/width
+      states and 1,071 rendered control measurements with no undersized targets,
+      out-of-panel clipped actions, viewport overflow or page script errors.
+      Six entry dialogs/drawers have reachable footer/close actions. Nine existing
+      browser tests, 39 unit tests, 46 root-rule/storage tests, TypeScript,
+      production build and whitespace checks pass. Existing Vite configuration
+      and bundle-size warnings remain. Final screenshots cover mobile light/dark
+      and desktop; native real-device keyboard/share behavior remains unverified.
+- [ ] Verify real-device keyboards/native PDF sharing and the user's signed-in
+      production workflows after a separately authorized app/rules release.
+
+Reproduce full signed-in mobile checks with `npm run test:mobile`; it starts its
+own local preview and Auth/Firestore emulators under `demo-pastorpro-sync`.
+Screenshots and the measured control inventory are in `/private/tmp/pastorpro-*`.
+This UI change does not complete any cross-client synchronization phase and does
+not include deployment, production data changes or Flutter edits.
+
+Flutter continued changing independently during this React UI work, including
+its license model/screen, dashboards, department services and marketing notes.
+All were preserved. The license review above describes its earlier inspected
+snapshot; recheck the latest Flutter working tree before implementing its findings.
+
+## Flutter admin parity review — 2026-11-28
+
+Scope: the active `ImprovedAdminDashboard` wired in Flutter `lib/main.dart`,
+its Admin Utilities and linked management screens, including current uncommitted
+license/invoice work. Compared against React Admin Console, Staff/Requests/Audit,
+Quick Hierarchy, Settings, Departments, Calendar, Resources and report workspace.
+The unused optimized dashboard is not the baseline. No live account/data checks
+or migration/import actions were executed. Existing changes in both projects and
+the running React dev server were preserved.
+
+### Coverage and missing behavior
+
+| Area | Current React coverage | Flutter behavior still missing or incomplete in React |
+| --- | --- | --- |
+| Admin dashboard hub | Hierarchy/account cards and tabs; reporting links elsewhere; audit has its own tab | Consolidated management-tool grid, quick-action sheet and recent activity panel directly on the admin landing page. This is a navigation/presentation gap, not absence of the underlying management features. |
+| Mission licenses and invoices | No license model, screen, reader/writer or `mission_licenses` rule | Super Admin license directory, plan/status/expiry, monthly/annual pricing, auto-calculation, setup fee/payment flag, billing email, portfolio totals and printable/shareable invoice. Flutter's invoice service generates a PDF and email-address reminder; it does not send email or collect payment. Phase 1 still does not gate application features. |
+| Staff directory | Add/delete, search, basic district selection; CSV/JSON/Excel import capped at 100 rows | Edit/details forms; phone, department, notes and explicit mission/region assignment; mission and sort filters, role-grouped display, CSV export/template download, richer import error reporting and duplicate cleanup. Do not count the existing React staff import as missing. |
+| Church management | Basic create/edit/delete, district/member counts and hierarchy references | Elder name/email/phone, address, Flutter church classification/status, richer mission/region/district filtering and church detail view; cleanup/import utilities. React `name`-based creation omits required Flutter `Church.fromJson` fields (`id`, `userId`, `churchName`, `elderName`, `elderEmail`, `elderPhone`), so the write contract must be reconciled before cross-client parity. |
+| User administration | Approval/rejection, active state, authoritative role, mission/region/district/church assignments, premium toggle | Flutter exposes a delete action that React admin UI lacks; its service deletes the user's Borang B reports and profile but explicitly leaves Firebase Auth for manual cleanup. This conflicts with React's agreed submitted-report retention/account-deletion policy, so do not copy that behavior unchanged. Role-dependent church/staff/district access also differs and needs a policy decision. |
+| Location requests | Pending list and approve/reject status updates | Flutter has typed region/district requests and approval creates the requested region/district before resolving the request. React currently only changes status. Shared request fields and resolution attribution do not match (details below). |
+| Global events | Calendar plus mission/global event creation and deletion | Editing existing global events, department/date-range filtering and the PDF/JSON special-event import flows exposed by Flutter. The event storage contract differs; matching buttons alone will not make events synchronize. |
+| General departments | Department add/edit/delete and URL cards | Mission-subcollection directory compatibility, mission-specific selection, active-state and icon/color settings. React's completed quarterly form builder is a separate feature and does not close the directory gap. See the earlier department-directory audit. |
+| Resources | Search, categories, add URL, open and delete | Compatible Flutter file metadata, tags/uploader/date/size display and sort behavior. Flutter's resource upload and edit dialogs are TODO placeholders in the inspected screen, so a working native upload feature is NOT counted as an implemented Flutter feature that React lacks. |
+| Admin Utilities | Baseline MAUM/SAM seed and limited staff file import | Mission-structure migration tooling; staff ID/name/assignment diagnostics and repair; source suggestions; SAM/NSM dataset imports; duplicate cleanup; user/report mission-ID repair; full reseed utility. These include destructive operations: identify them as gaps, but do not blindly expose or execute them. Start with read-only inventories and dry-run/backup/rollback design. |
+| Email domains | Already implemented in React Settings | Shared-field compatibility, Flutter-style per-domain validation/default restoration, and reconciliation of registration enforcement. This feature is present in both apps, rather than wholly missing. |
+| Financial and quarterly reporting | Dedicated report views, summaries/PDFs and quarterly template builder already exist | Remaining financial/FAM write compatibility and coordinated cross-client concurrency/permission work stay open in earlier phases; do not list the entire reporting modules or template management as absent. |
+
+### Shared-data blockers that take priority over more admin buttons
+
+1. **Email-domain settings:** both use `settings/emailDomains`, but Flutter's
+   `EmailDomainService` reads/writes `domains`; React Settings reads/writes
+   `allowedDomains`. Flutter's password registration actually reads its service
+   list. A React settings change does not update that list. Reconcile fields and
+   enforcement deliberately; do not overwrite the existing configured domains.
+2. **Church writes:** React's display adapter reads Flutter names, but its admin
+   creator writes React fields. Flutter's `Church.fromJson` directly casts several
+   absent fields to String. Confirm actual legacy records and define a compatible
+   creation/edit contract, preserving identities, classifications and contacts.
+3. **Staff writes:** React reads Flutter `name`/`role` aliases but creates
+   `fullName`/`position`. Flutter stores additional phone/department/notes and
+   mission/region/district fields. Full compatible writers and edit UI are needed.
+4. **Requests:** Flutter uses `type`, `name`, `requestedBy`, `requestedByName`,
+   `note`, `resolvedBy`/`resolvedAt`; React expects `userId`, `userName`,
+   `churchName`, `notes`, `reviewedBy`/`updatedAt`. Approval must have an agreed,
+   idempotent create-and-resolve protocol; Flutter's current separate writes are
+   not a guarantee against duplicate creation on retry.
+5. **Events:** Flutter uses timestamp `dateTime`, `department`, `notes`; React
+   uses `startDate`/`endDate`, `category`, `description` and missionId. Flutter's
+   event model omits missionId. Reconcile mission scoping and preserve event time.
+6. **Resources:** Flutter uses `name`, `fileUrl`, `uploadedAt`, `fileName`,
+   `fileSize`, `uploaderName`, `tags`; React uses `title`, `url`, `createdAt` and
+   `fileType`. Current context readers cast documents without a compatibility
+   adapter, so existing file records may have missing labels/links in React.
+7. **Audit display:** Flutter's dashboard reads `title`/`subtitle`/`type`; React
+   writes `action`/`summary`/`actorName`/`targetType`. React audit rows can appear
+   as generic “Activity” in Flutter. Add compatible read/display normalization.
+8. **Licenses:** any React implementation must preserve the current Flutter
+   annual-cycle interpretation: legacy `monthlyAmount` contains the actual annual
+   charge when billingCycle is annual. It also now includes `setupFee`,
+   `setupFeePaid`, and `billingEmail`. Do not multiply an annual total by 12 again.
+
+### Review completion and remaining work
+
+- [x] Inventory active admin navigation and check handlers/models rather than
+      treating labels or TODO buttons as implemented functionality.
+- [x] Account for existing React functionality located outside Admin Console:
+      email-domain settings, premium toggle, reports, resources/calendar and form
+      builder. Preserve the user-approved Union MAUM read-only policy despite
+      Flutter's current concurrent admin-equivalent role change.
+- [x] Targeted Dart analysis across nine admin-related screens/services: 0 errors,
+      4 warnings and 102 informational findings (106 total). Warnings are unused
+      elements/variables; information includes deprecated color APIs, logging and
+      async BuildContext use. This is not a whole-project validation or live test.
+- [ ] Verify representative stored admin/settings/directory/license records and
+      agree on remaining shared schemas and role boundaries.
+- [ ] First fix shared-data blockers; then add license/invoice management and
+      richer staff/church tools; then prepare diagnostics/imports with dry runs.
+- [ ] Verify supported admin actions with both clients and all intended roles.
+
+Primary Flutter evidence: `admin_dashboard_improved.dart`,
+`admin_utilities_screen.dart`, `staff_management_screen.dart`,
+`admin/church_management_screen.dart`, `admin/mission_license_list_screen.dart`,
+`global_events_management_screen.dart`, `admin/resource_management_screen.dart`,
+`email_domain_service.dart`, `location_request_service.dart`, and their models.
+React evidence: `AdminManagementPage.tsx`, `AdminStaffUsersPage.tsx`,
+`SettingsPage.tsx`, `DepartmentsPage.tsx`, `CalendarEventsPage.tsx`,
+`ResourcesSettingsPage.tsx`, `MissionContext.tsx`, `types/index.ts` and
+`hierarchyViews.ts`. No implementation, production deployment or data changes
+were performed for this comparison; synchronization phases remain In progress.
+
+## React admin parity implementation — 2026-11-28
+
+Implemented locally after the admin comparison. Existing React and Flutter edits
+were preserved; Flutter was only inspected, and no production records, rules,
+functions or hosting were changed.
+
+- [x] Add an admin landing hub with management links and recent audit activity.
+- [x] Add Super Admin mission license management, status/expiry, billing contact,
+      monthly/annual amounts, setup payment flag, portfolio totals and PDF invoice.
+      Annual `monthlyAmount` is charged once. Price suggestions match the latest
+      inspected Flutter snapshot (Standard RM3, floor150/cap800; Premium RM5,
+      floor250/cap1400; annual 15% reduction; setup1500/4000). Suggestions apply
+      only when explicitly selected/saved; license status does not gate features.
+- [x] Add staff editing/contact/department/notes, assignment filters, grouping,
+      CSV exports/templates and reviewed CSV/Excel/JSON imports. Imports skip
+      invalid/duplicate rows, use stable IDs and report partial progress.
+- [x] Add church classification, elder contacts/address and hierarchy filters.
+      Both the rich editor and Quick Hierarchy write required Flutter aliases.
+- [x] Resolve region/district/church requests through an atomic create-and-resolve
+      transaction, with stable target IDs, parent checks and retry protection.
+      Accept Flutter typed requests without requiring a retroactive updatedAt.
+- [x] Add global event editing, department/date filters and reviewed JSON import;
+      preserve local event times and write Flutter Timestamp/department/notes.
+- [x] Read mission-subcollection and legacy departments; edit original paths,
+      retain active state, support form URL/icon/color and mission selection.
+- [x] Normalize resource file names/URLs/timestamps/tags/uploader/size; add
+      metadata editing, sorting and printable directory. Upload remains outside
+      scope: Flutter's inspected upload/edit dialogs were TODO placeholders.
+- [x] Reconcile settings `domains`/`allowedDomains`, validate domains, and offer
+      default-domain restoration as an editable draft. React registration
+      enforcement is unchanged; Flutter registration reads the shared list.
+- [x] Write/read compatible audit aliases. Audit failure cannot misreport a
+      successful primary directory save as a failed save.
+- [x] Add read-only directory diagnostics, JSON snapshots and CSV findings.
+      These review visible records and do not automatically repair or reseed.
+- [x] Add a Super Admin account-cleanup action backed by a new callable using
+      the existing retention worker. Requires recent operator authentication,
+      authoritative active Super Admin role and explicit target confirmation;
+      protects self/Super Admin targets. Retains/anonymizes submitted reports.
+      UI reports queued status rather than claiming asynchronous completion.
+- [x] Add stale-revision transaction guards for the new directory/license/event/
+      resource editors, preserving unknown stored extensions on merge.
+
+Final validation: TypeScript and production build passed; 43 React unit tests,
+3 Functions unit tests, 53 Firestore rules tests, 9 existing browser tests,
+4 full-workspace mobile browser tests and 3 account-service emulator tests passed.
+Mobile audit: 87 states, 1,140 measured controls, no undersized/clipped controls
+or page overflow at 320/390/768px. The new admin workflow saves an annual license
+without multiplying its amount, opens its invoice preview and saves staff
+contacts/assignments. Emulator cleanup confirms target Auth/profile removal,
+report retention/anonymization, and ordinary-user/self-target rejection.
+The first mobile workflow run found a select label lookup mismatch; explicit
+labels were added and the full suite passed on rerun. Existing build warnings
+about Vite config loading and large bundle chunks remain. Local Vite remains
+running on port 3000. No tests used production Firebase data.
+
+Remaining scope/release requirements:
+
+- [ ] Inspect representative production records and reconcile legacy unknown or
+      inconsistent mission assignments before any bulk operation.
+- [ ] Implement specialized Flutter PDF event extraction and curated SAM/NSM
+      dataset imports with reviewed source fixtures. General JSON event and
+      CSV/Excel/JSON staff import are implemented.
+- [ ] Design reviewed backup/dry-run/rollback migrations for duplicate cleanup,
+      report/user mission-ID repair and reseeding. These destructive bulk tools
+      remain unimplemented; diagnostics do not authorize their execution.
+- [ ] Coordinate Flutter writers and rules, including its current Union role
+      permissions and unconditional editor writes. React stale checks do not
+      make the other client's writes transactional.
+- [ ] Review and deploy the full shared rules and account services together with
+      the release. Existing production permissions may reject these new features
+      until deployed. No deployment or production migration was performed.
+
+Phases 1, 3, 4 and 5 remain in progress; this does not establish complete parity
+or release readiness. Existing financial/quarterly synchronization blockers above
+remain open.
+
+## Overview mission license information — 2026-11-28
+
+- [x] Display read-only mission license plan/status, billing cycle, start date and
+      expiry directly below the overview welcome header.
+- [x] Resolve ordinary users' assigned mission through the existing directory
+      helper. Admin/Super Admin can select a visible mission; Union MAUM choices
+      are restricted to the assigned union. No arbitrary first-mission fallback.
+- [x] Reuse the existing mission-license reader and server read permissions;
+      distinguish loading, absent license records and permission/connection errors.
+      License status remains informational and does not gate features.
+- [x] TypeScript and production build pass. Extended the existing mobile admin
+      workflow to return to Overview after saving a license and check its display.
+- [x] All 4 mobile browser tests pass, including the saved license appearing on
+      Overview and the 320/390/768px navigation audit. The initial assertion
+      expected lowercase status text; adjusted it for the displayed capitalization
+      and reran the full suite successfully.
+
+No shared schema, rules, production data or deployment changes. Existing sync
+phases and release blockers remain unchanged.
+
+## Friendly error handling review — 2026-11-28
+
+- [x] Replace raw authentication SDK messages with shared user-facing recovery
+      messages. Invalid credentials/wrong password/unknown email share one message;
+      blocked pop-ups, rate limits, expired sessions and network failures have
+      specific guidance. Unknown SDK errors and raw JSON use safe fallbacks.
+- [x] Show sign-in failures through dismissible error notifications as well as
+      friendly inline context. Errors stay visible until dismissed; retry clears
+      previous sign-in notifications. Inputs remain available for correction.
+- [x] Normalize permission/network/service/file errors across admin editors,
+      imports, department responses/templates, mission financial editing and
+      account-cleanup flows. Preserve explicit application validation/conflict
+      messages and avoid claiming an uncertain deletion was never submitted.
+- [x] Replace terminal UI save/delete/load catches that threw diagnostic JSON
+      with a reporting helper that shows a notification and returns normally.
+      Failed loads stop before opening potentially stale editors. Service helpers
+      still reject to their callers; developer diagnostics remain in the console.
+- [x] Keep background listener reporting non-interrupting and return friendly
+      messages to existing inline error states. Render crashes show a safe reload
+      message; internal collection paths/SDK details are no longer rendered.
+- [x] Make notification dismissal a 44px control, announce errors as alerts,
+      deduplicate active messages, and position errors above dialogs. Success
+      notification bodies allow clicks through to underlying navigation controls.
+- [x] TypeScript, production build, 45 unit tests and 9 existing browser tests
+      pass. New emulator sign-in test verifies friendly invalid credentials,
+      persistence/dismissal, repeat failure, successful retry, retained inputs,
+      no raw codes and no escaped handler rejection; denied-action popup verified.
+- [x] Final full mobile rerun: all 5 tests pass, including the corrected
+      navigation control behavior, sign-in retry/error popup, Borang B persistence
+      and PDF controls, and admin license/staff saves. No unhandled page errors
+      occurred in the sign-in/denied-action workflow.
+
+No Firebase rules, shared data schema, migration or deployment changes in this
+error-handling update. Production SDK errors still require fixing their underlying
+cause; friendly messaging does not grant additional permissions or confirm writes.
+
+## Staff/Requests/Audit admin page review — 2026-11-28
+
+- [x] Users tab (within "Staff Directory, Requests & Audit") could only assign a
+      district/church, inferring mission from the district; a user with no district
+      (e.g. mission-admin level) had no way to be assigned to a mission directly.
+      Added a direct Mission select per user that updates missionId/missionName/
+      unionId/unionName, and clears district/region/church when they no longer
+      belong to the newly chosen mission. District and Church options are now
+      filtered to the user's selected mission/district instead of listing every
+      record across all missions.
+- [x] Replaced the Users tab's `overflow-x-auto` 5-column table with the same
+      responsive `admin-record-grid` card layout already used by the Staff
+      Directory tab, removing left/right scrolling on narrow viewports. Location
+      Requests and Audit Log tabs were already non-tabular flex layouts and did not
+      need this change.
+- [x] Location Request review dialog: approval was permanently blocked when a
+      request had no `missionId` (disabled button, no control to fix it). Added a
+      "Assign mission" select shown only when the request lacks one, used to filter
+      the existing region/district pickers and passed through to
+      `resolveLocationRequest`, which now accepts `selection.missionId`, prefers it
+      over `raw.missionId`, and persists it onto the request doc on approval only
+      (never on reject). Fixed an invalid reorder this introduced (a transaction
+      write before later transaction reads is rejected by the SDK) by merging the
+      missionId into the existing final `tx.update` instead of writing it earlier.
+- [x] TypeScript (`tsc --noEmit`) and production build pass. Reran the 3 existing
+      `firestore.rules.test.ts` "request approval" emulator tests (region/district/
+      church) — all pass unchanged, since they seed requests that already carry a
+      `missionId`.
+- [x] Added a card/list view toggle (icon buttons, `src/components/admin/
+      ViewToggle.tsx`) to the Users tab and to the Staff Directory tab
+      (`AdminStaffPanel.tsx`), reusing one shared component so both stay in sync.
+      List mode uses a new flex-wrap `.admin-record-list`/`.admin-record-row` CSS
+      pair (index.css) so the denser layout still wraps instead of scrolling
+      left/right on narrow screens.
+- [x] TypeScript and production build re-verified after the view-toggle change.
+- [x] Staff Directory record actions ("View / edit staff", "Delete staff entry")
+      converted from text buttons to icon-only buttons (lucide `Pencil`/`Trash2`),
+      keeping `aria-label`/`title` for accessibility and the existing disabled/
+      confirm/busy behavior unchanged. Added Mission, District and Status sort
+      options alongside the existing Name/Role sort, with a stable secondary sort
+      by name for every option. TypeScript and production build re-verified.
+- [x] Redesigned both the card view and the list/"table" view for Staff Directory
+      and the Users tab (same shared CSS in index.css: `.admin-record-card` with
+      an initials avatar, role/status badge, icon meta rows and an icon-button
+      footer; `.admin-table` with a header row, aligned grid columns per page via
+      `.user-table-row`/`.staff-table-row`, and a mobile breakpoint that collapses
+      each row to stacked `data-label` key/value pairs instead of scrolling).
+      Extracted the Users tab's four assignment selects into one `buildUserFields`
+      helper so the card and table renderers share the exact same select markup
+      instead of duplicating it. Deactivate/Reactivate and "Request account
+      cleanup" are now icon buttons (`UserX`/`UserCheck`/`Trash2`) in both views.
+      TypeScript and production build re-verified; the old unused
+      `.admin-record-list`/`.admin-record-row` CSS was removed.
+
+## Page navigation (tab bar) audit — 2026-11-28
+
+- [x] Audited the segmented tab-bar "navigation section" on every page that has
+      one (AdminStaffUsersPage, AdminManagementPage, AdminHierarchyPage,
+      AllBorangBPage, MyMinistryPage, FinancialReportsPage, AppointmentsTodosPage,
+      MyMissionPage). Found My Mission Page's tab bar was the one outlier: its
+      container used `overflow-x-auto` with `shrink-0` buttons and no `gap`,
+      so the tabs could scroll sideways instead of wrapping like every other
+      page's tab bar. Changed it to the same
+      `inline-flex flex-wrap max-w-full gap-1 ...` recipe used everywhere else;
+      also normalized Admin Management's tab bar (`gap-0.5` → `gap-1`) to match.
+- [x] Converted the bare text "Preview / Print ... Statistics/List" buttons that
+      sat loosely above each page's tab/stat header into icon-only buttons
+      (lucide `Printer`, new shared `.admin-icon-btn` style, `aria-label`/`title`
+      kept) and paired each with a short heading on the same row, across My
+      Mission, Administration (AdminManagementPage), My Ministry, Dashboard
+      Overview and the Resources & Settings page — removing the stray
+      full-width text buttons that made those headers look unordered.
+- [x] TypeScript and production build re-verified after all of the above.
+- [ ] Not re-run in a browser: still only verified via `tsc`/build, not a
+      rendered check across breakpoints.
+
+No Firestore rules, shared data contract or production data changes; only app
+code and this tracker were touched.
+
+## Login page: password reset + web registration lockout — 2026-11-28
+
+- [x] Added a "Forgot password?" link under the password field in `AuthGate.tsx`.
+      It reuses the already-typed email, calls a new `resetPassword(email)` on
+      `AuthContext` (`sendPasswordResetEmail`), and always shows the same
+      "if an account exists…" toast on success or on `auth/user-not-found`, so a
+      reset attempt never reveals whether an email is registered. Other errors
+      (invalid email, network, rate limit) show the existing friendly
+      `userErrorMessage` mapping. `resetPassword` intentionally does not touch
+      `authError`/toasts itself — the caller decides how to present the result.
+- [x] Google sign-in (and email/password sign-in) could previously
+      self-register: `AuthContext`'s `onAuthStateChanged` handler auto-created a
+      pending `users/{uid}` Firestore profile for *any* first-time sign-in, web
+      or mobile, because the Firestore rule (`firestore.rules` ~line 677) allows
+      a verified user to create their own `role: 'user'` profile. The user asked
+      that registration only happen in the Flutter app. Changed the handler so
+      that when no `users/{uid}` doc exists, only the bootstrapped super-admin
+      email (`BOOTSTRAPPED_ADMIN_EMAIL`) still self-creates a profile; every
+      other first-time sign-in (Google or email/password) is immediately signed
+      back out with a toast: "No PastorPro account was found for this sign-in.
+      Create your account in the PastorPro mobile app first, then sign in here."
+      The toast is sent directly via `notify(...)`, not `setAuthError`, because
+      the sign-out that follows triggers another `onAuthStateChanged` pass that
+      resets `authError` to null — using `authError` here would have shown the
+      message only for an instant, or not at all.
+- [x] Did not touch `firestore.rules`: the create rule still exists because the
+      Flutter app's own registration flow depends on it; only the React client
+      stopped calling it for ordinary users. An account that already has a
+      Firestore profile (created by Flutter, pending or approved) is unaffected
+      and still signs into the web app normally.
+- [x] TypeScript, production build and all 45 existing unit tests pass
+      unchanged. Checked `tests/workspaceMobile.browser.ts`'s emulator fixture:
+      it pre-seeds each test account's `users/{uid}` doc before sign-in, so it
+      never hits the new "no profile" branch.
+- [ ] Not re-run in a browser: the reset-link email and the "no account, use
+      the mobile app" rejection have not been exercised against the auth
+      emulator or a real Google account in this session.
+
+## Staff Directory icon sizing and toolbar grouping — 2026-11-28
+
+- [x] Card-view icons (avatar initials, meta-row Building2/MapPin/Mail/Phone,
+      edit/delete action buttons) looked too small; bumped the shared CSS sizes
+      (`.admin-record-avatar` 40→42px, `.admin-record-meta-row svg` 14→16px,
+      `.admin-icon-btn` 34→36px with its `svg` forced to 18px). Shared CSS, so
+      this also applies to the Users tab cards/table.
+- [x] The filter/search/sort/import toolbar between the "Mission staff" heading
+      and the card grid was a flat, ungrouped row of plain-text controls and
+      buttons (including a native unstyled file input for import). Wrapped the
+      existing filter row and action-button row together in one bordered
+      `.admin-toolbar` card with a divider between them, added a leading icon to
+      every field caption and action button (Building2/Search/ArrowUpDown/Layers
+      for filters; UserPlus/Download/FileDown/Upload for actions), and restyled
+      the file-upload control as a proper button (`.admin-file-btn`, hidden
+      native input) instead of a bare unstyled file picker.
+- [x] TypeScript and production build re-verified.
+- [x] Applied the same arrangement to My Mission Page's tabs + filters row:
+      wrapped the tab bar and the search/region/district filter controls in the
+      same bordered `.admin-toolbar` card, and gave the Region and District
+      filter `<select>` elements a leading icon (`MapPin`/`Building2`) inside the
+      field using the same icon-prefix treatment the search box already had,
+      instead of leaving them as bare unlabeled selects. TypeScript and
+      production build re-verified.
+- [x] The part the user actually meant turned out to be inside
+      `MissionReportingDashboard.tsx` (rendered at the top of My Mission Page's
+      overview, not the tabs/filters row edited above): the month prev/next/
+      input/refresh controls were four separate bordered boxes in a flat row,
+      the scope/district/church selects below them were bare unlabeled
+      dropdowns, and the "Preview / Print Reporting" / "Export Excel" buttons
+      further down were plain text with no icons. Fixed all three: grouped
+      prev/month/next into one pill (`.admin-month-nav`), made Refresh an
+      `.admin-icon-btn`, wrapped both control rows in one `.admin-toolbar` card
+      with a divider (new `.admin-toolbar-section` rule), added leading icons
+      to the scope/district/church selects (Layers/Building2/Church), and gave
+      the Preview/Print and Export Excel buttons `Printer`/`FileSpreadsheet`
+      icons. TypeScript and production build re-verified.
+- [ ] Not re-run in a browser: visually confirm the new user/mission cards, the
+      request mission-assignment control, and the card/list toggle on both tabs at
+      320–768px widths before closing this item out.
+
+No Firestore rules, shared data contract or production data changes; only app code
+and this tracker were touched.
+
+## Compact license presentation — 2026-11-28
+
+- [x] Replace the Overview license card with muted, wrapping text directly below
+      the welcome name: mission, plan, status and expiry when present. Retain a
+      subtle mission selector when multiple permitted missions are available.
+- [x] Use the same compact presentation under the mission name on My Mission,
+      removing its separate license card. Existing license readers and access
+      scope are preserved. Updated the existing Overview browser assertion for
+      the compact text; no new test added for this presentation-only change.
+- [x] TypeScript and production build pass; existing Vite bundle warnings remain.
+
+## Page heading and navigation review — 2026-11-28
+
+Reviewed the 17 workspace routes with the demo account at 320, 390, 768, 1024
+and 1440px, across five light palettes and dark mode. Desktop coverage alternates
+expanded/collapsed sidebar styles. Existing mobile tab/dialog/report checks also
+run alongside the heading audit.
+
+- [x] Allow shared page titles and breadcrumbs to wrap instead of truncating.
+      Header actions use a separate row below 640px; menu toggle stays fixed size.
+- [x] Allow long sidebar labels and content headings to wrap within their panels.
+- [x] Correct the Staff/Requests search width and restore 44px mobile targets for
+      compact admin icon buttons without changing the desktop card styling.
+- [x] TypeScript and production build pass (existing bundle warnings remain).
+- [x] Final audit: all 510 route/theme/width combinations pass with no heading
+      clipping, page overflow or headings below 12px. All 6 workspace browser
+      tests pass, including mobile tabs/dialogs and existing save flows.
+- [x] Fix the profile-name truncation found at 320px and keep Appointments/To-Do
+      panels stacked until the wider desktop breakpoint to avoid 1024px overflow.
+
+The initial run identified the compact admin button sizes and an obsolete staff
+heading assertion after the existing card redesign; the selector now checks the
+visible staff name. No data or permission changes were made.
+
+## Quarterly report spacing — 2026-11-28
+
+- [x] Remove the 780px inner width cap from quarterly response forms and the
+      template editor; use the available workspace width for quarterly routes.
+- [x] Reduce nested canvas padding to 16px desktop/10px mobile and allow scope
+      filters to share the available row width without a 260px label cap.
+- [x] TypeScript and production build pass. Existing browser suite: 9 tests pass,
+      including department submission/retry and form-builder workflows.
+- [x] Browser measurements at 320/768/1440px show no horizontal overflow; the
+      desktop form expands to 1044px within the fixture's 1076px canvas, with
+      16px side padding instead of the previous centered 780px column.
+
+Presentation only; report fields, validation, permissions and saved data unchanged.

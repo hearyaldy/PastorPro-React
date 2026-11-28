@@ -37,3 +37,28 @@ test('mission summary filters reconciliation, exports scoped reports, preserves 
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });
+
+test('Union MAUM can print mission summaries without submission or edit controls', async () => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    await page.goto(`${process.env.REPORT_TEST_ORIGIN || 'http://127.0.0.1:3000'}/tests/fixtures/mission.html?role=union`);
+    await page.getByRole('heading', { name: 'District Reconciliation' }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Add / View / Edit Church Financial Report', exact: true }).count(), 0);
+    assert.equal(await page.getByRole('button', { name: /My Borang B/ }).count(), 0);
+    await page.getByRole('button', { name: 'Preview / Print Reporting', exact: true }).click();
+    await page.waitForFunction(() => document.querySelector('.report-preview iframe')?.getAttribute('src')?.startsWith('blob:'));
+    const downloaded = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download PDF', exact: true }).click();
+    const pdf = await downloaded;
+    assert.ok(pdf.suggestedFilename().endsWith('.pdf'));
+    const stream = await pdf.createReadStream();
+    const chunks: Buffer[] = [];
+    for await (const chunk of stream!) chunks.push(Buffer.from(chunk));
+    const contents = Buffer.concat(chunks).toString('latin1');
+    assert.ok(contents.includes('My Mission Reporting'));
+    assert.ok(contents.includes('Sample Mission'));
+    assert.ok(contents.includes('Treasurer totals'));
+    assert.ok(contents.includes('100.00'));
+  } finally { await browser.close(); }
+});

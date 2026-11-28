@@ -1,3 +1,8 @@
+import { AdminAccountDeletion } from '../components/admin/AdminAccountDeletion';
+import { LocationRequestReview } from '../components/admin/LocationRequestReview';
+import { AdminStaffPanel } from '../components/admin/AdminStaffPanel';
+import { ViewToggle, type RecordViewMode } from '../components/admin/ViewToggle';
+import { readAudit, readRequest } from '../lib/adminData';
 import { useHierarchyLabels } from '../hooks/useHierarchyLabels';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
@@ -14,10 +19,10 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import * as XLSX from 'xlsx';
-import { Check, Plus, Search, Trash2, Upload, XCircle } from 'lucide-react';
+import { Check, Plus, Search, Trash2, Upload, UserCheck, UserX, XCircle } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useMission } from '../contexts/MissionContext';
-import { db, handleFirestoreError, OperationType, reportListenerError } from '../lib/firebase';
+import { db, reportOperationError, OperationType, reportListenerError } from '../lib/firebase';
 import { readUserProfile, writeUserUpdates } from '../lib/userProfiles';
 import { missionQuery } from '../lib/queryScope';
 import { useToast } from '../components/Toast';
@@ -29,6 +34,9 @@ import {
   type UserRole,
 } from '../types';
 
+const initials = (name: string) =>
+  name.trim().split(/\s+/).slice(0, 2).map((p) => p[0]?.toUpperCase() || '').join('') || '?';
+
 export function AdminStaffUsersPage() {
   const labels = useHierarchyLabels();
   const { profile } = useAuth();
@@ -38,9 +46,12 @@ export function AdminStaffUsersPage() {
   const [tab, setTab] = useState<'users' | 'staff' | 'requests' | 'audit'>('users');
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [usersError, setUsersError] = useState<string | null>(null);
+  const [deletionTarget, setDeletionTarget] = useState<UserProfile | null>(null);
+  const [reviewRequest, setReviewRequest] = useState<LocationRequest | null>(null);
   const [requests, setRequests] = useState<LocationRequest[]>([]);
   const [auditLogs, setAuditLogs] = useState<AdminActivityLog[]>([]);
   const [search, setSearch] = useState('');
+  const [usersView, setUsersView] = useState<RecordViewMode>('card');
 
   // Add Staff form
   const [staffName, setStaffName] = useState('');
@@ -68,10 +79,7 @@ export function AdminStaffUsersPage() {
         query(missionQuery(db, 'locationRequests', profile), orderBy('createdAt', 'desc')),
         (snap) => {
           setRequests(
-            snap.docs.map((d) => ({
-              id: d.id,
-              ...(d.data() as Omit<LocationRequest, 'id'>),
-            })),
+            snap.docs.map((d) => readRequest(d.id, d.data())),
           );
         },
         (err) => {
@@ -82,10 +90,7 @@ export function AdminStaffUsersPage() {
         query(missionQuery(db, 'admin_activity', profile), orderBy('createdAt', 'desc'), limit(50)),
         (snap) => {
           setAuditLogs(
-            snap.docs.map((d) => ({
-              id: d.id,
-              ...(d.data() as Omit<AdminActivityLog, 'id'>),
-            })),
+            snap.docs.map((d) => readAudit(d.id, d.data())),
           );
         },
         (err) => {
@@ -132,8 +137,154 @@ export function AdminStaffUsersPage() {
       await logAdminActivity('UPDATE_USER', 'users', summary, target.uid);
       notify('User record updated.', 'success');
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `users/${target.uid}`);
+      return reportOperationError(err, OperationType.UPDATE, `users/${target.uid}`);
     }
+  };
+
+  const selectCls =
+    'px-2.5 py-1.5 text-xs rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] disabled:opacity-60 w-full';
+
+  const buildUserFields = (u: UserProfile) => {
+    const isSelf = u.uid === profile?.uid;
+    const missionDistricts = districts.filter((d) => !u.missionId || d.missionId === u.missionId);
+    const missionChurches = churches.filter((c) =>
+      u.districtId ? c.districtId === u.districtId : !u.missionId || c.missionId === u.missionId,
+    );
+    return [
+      {
+        label: 'Role (Level)',
+        node: (
+          <select
+            disabled={isSelf || (u.userRole === 'super_admin' && profile?.userRole !== 'super_admin')}
+            value={u.userRole}
+            onChange={(e) => {
+              const nextRole = e.target.value as UserRole;
+              handleUpdateUser(
+                u,
+                {
+                  userRole: nextRole,
+                  role: nextRole,
+                  roleTitle: ROLE_META[nextRole].label,
+                  level: ROLE_META[nextRole].level,
+                  isAdmin: nextRole === 'super_admin' || nextRole === 'admin',
+                },
+                `Changed ${u.displayName} role to ${ROLE_META[nextRole].label}`,
+              );
+            }}
+            className={selectCls}
+          >
+            {assignableRoles.map(([key, meta]) => (
+              <option key={key} value={key}>
+                {meta.label} (L{meta.level})
+              </option>
+            ))}
+            {!assignableRoles.some(([k]) => k === u.userRole) && (
+              <option value={u.userRole}>{ROLE_META[u.userRole]?.label || u.userRole}</option>
+            )}
+          </select>
+        ),
+      },
+      {
+        label: 'Mission',
+        node: (
+          <select
+            value={u.missionId || ''}
+            onChange={(e) => {
+              const mission = missions.find((m) => m.id === e.target.value);
+              const districtStillValid =
+                !u.districtId || districts.find((d) => d.id === u.districtId)?.missionId === mission?.id;
+              handleUpdateUser(
+                u,
+                {
+                  missionId: mission?.id || '',
+                  missionName: mission?.name || '',
+                  unionId: mission?.unionId || '',
+                  unionName: mission?.unionName || '',
+                  ...(districtStillValid
+                    ? {}
+                    : {
+                        districtId: '',
+                        districtName: '',
+                        regionId: '',
+                        regionName: '',
+                        churchId: '',
+                        churchName: '',
+                      }),
+                },
+                `Assigned ${u.displayName} to mission ${mission?.name || 'Unassigned'}`,
+              );
+            }}
+            className={selectCls}
+          >
+            <option value="">Unassigned</option>
+            {missions.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+              </option>
+            ))}
+          </select>
+        ),
+      },
+      {
+        label: 'District',
+        node: (
+          <select
+            value={u.districtId || ''}
+            onChange={(e) => {
+              const dist = districts.find((d) => d.id === e.target.value);
+              const reg = regions.find((r) => r.id === dist?.regionId);
+              const mission = missions.find((m) => m.id === (dist?.missionId || u.missionId));
+              handleUpdateUser(
+                u,
+                {
+                  districtId: dist?.id || '',
+                  districtName: dist?.name || '',
+                  regionId: reg?.id || '',
+                  regionName: reg?.name || '',
+                  missionId: dist?.missionId || u.missionId || '',
+                  missionName: mission?.name || u.missionName || '',
+                  unionId: mission?.unionId || u.unionId || '',
+                  unionName: mission?.unionName || u.unionName || '',
+                },
+                `Assigned ${u.displayName} to ${dist?.name || 'Unassigned'}`,
+              );
+            }}
+            className={selectCls}
+          >
+            <option value="">Unassigned</option>
+            {missionDistricts.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.name}
+              </option>
+            ))}
+          </select>
+        ),
+      },
+      {
+        label: 'Church',
+        node: (
+          <select
+            value={u.churchId || ''}
+            onChange={(e) => {
+              const ch = churches.find((c) => c.id === e.target.value);
+              handleUpdateUser(
+                u,
+                { churchId: ch?.id || '', churchName: ch?.name || '' },
+                `Assigned ${u.displayName} church to ${ch?.name || 'None'}`,
+              );
+            }}
+            className={selectCls}
+          >
+            <option value="">None</option>
+            {missionChurches.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        ),
+      },
+    ];
   };
 
   const handleAddStaff = async (e: React.FormEvent) => {
@@ -159,7 +310,7 @@ export function AdminStaffUsersPage() {
       setStaffEmail('');
       notify('Staff member added.', 'success');
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, 'staff');
+      return reportOperationError(err, OperationType.CREATE, 'staff');
     }
   };
 
@@ -238,14 +389,16 @@ export function AdminStaffUsersPage() {
       );
       notify(`Request marked ${status}.`, 'info');
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `locationRequests/${req.id}`);
+      return reportOperationError(err, OperationType.UPDATE, `locationRequests/${req.id}`);
     }
   };
 
   return (
     <div className="space-y-6">
+      {deletionTarget && <AdminAccountDeletion target={deletionTarget} onClose={() => setDeletionTarget(null)} />}
+      {reviewRequest && <LocationRequestReview request={reviewRequest} onClose={() => setReviewRequest(null)} />}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="inline-flex p-1 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-hairline)] self-start">
+        <div className="inline-flex flex-wrap max-w-full gap-1 p-1 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-hairline)] self-start">
           {(
             [
               ['users', `Users (${users.length})`],
@@ -270,302 +423,194 @@ export function AdminStaffUsersPage() {
         </div>
 
         {tab === 'users' && (
-          <div className="relative">
-            <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search users..."
-              className="pl-9 pr-3 py-2 text-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] w-64"
-            />
+          <div className="flex items-center gap-2">
+            <ViewToggle view={usersView} onChange={setUsersView} />
+            <div className="relative">
+              <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search users..."
+                className="pl-9 pr-3 py-2 text-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] w-full sm:w-64"
+              />
+            </div>
           </div>
         )}
       </div>
 
       {/* USERS & ROLES */}
       {tab === 'users' && (
-        <div className="border border-[var(--border-hairline)] rounded-xl bg-[var(--bg-surface)] overflow-hidden">
+        <div className="space-y-3">
           {usersError && (
-            <div className="p-4 bg-red-50 dark:bg-red-950/30 border-b border-red-200 dark:border-red-900 text-xs text-red-800 dark:text-red-200 space-y-1">
+            <div className="p-4 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 rounded-xl text-xs text-red-800 dark:text-red-200 space-y-1">
               <div className="font-semibold">Unable to load user directory from Firestore ({usersError})</div>
               <div>
                 Ensure your account has <span className="font-mono-tabular">isAdmin: true</span> (or <span className="font-mono-tabular">userRole: &quot;superAdmin&quot;</span>) in <span className="font-mono-tabular">users</span>, or publish the updated <span className="font-mono-tabular">firestore.rules</span> on <span className="font-mono-tabular">pastor-report-e4c52</span>.
               </div>
             </div>
           )}
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-sm">
-              <thead>
-                <tr className="border-b border-[var(--border-hairline)] text-xs text-[var(--text-muted)]">
-                  <th className="py-3 px-4 font-medium">User</th>
-                  <th className="py-3 px-4 font-medium">Role (Level)</th>
-                  <th className="py-3 px-4 font-medium">District</th>
-                  <th className="py-3 px-4 font-medium">Church</th>
-                  <th className="py-3 px-4 font-medium">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border-hairline)]">
-                {filteredUsers.map((u) => {
-                  const isSelf = u.uid === profile?.uid;
-                  return (
-                    <tr key={u.uid} className="hover:bg-[var(--bg-subtle)]/50">
-                      <td className="py-3 px-4">
-                        <div className="font-medium">{u.displayName}</div>
-                        <div className="text-xs text-[var(--text-muted)]">{u.email}</div>
-                      </td>
-                      <td className="py-3 px-4">
-                        <select
-                          disabled={isSelf || (u.userRole === 'super_admin' && profile?.userRole !== 'super_admin')}
-                          value={u.userRole}
-                          onChange={(e) => {
-                            const nextRole = e.target.value as UserRole;
+          {filteredUsers.length === 0 ? (
+            <div className="p-10 text-center text-sm text-[var(--text-muted)] border border-[var(--border-hairline)] rounded-xl bg-[var(--bg-surface)]">
+              No users match these filters.
+            </div>
+          ) : usersView === 'card' ? (
+            <div className="admin-record-grid">
+              {filteredUsers.map((u) => {
+                const isSelf = u.uid === profile?.uid;
+                const fields = buildUserFields(u);
+                return (
+                  <article key={u.uid} className="admin-record-card">
+                    <div className="admin-record-head">
+                      <div className="admin-record-avatar">{initials(u.displayName)}</div>
+                      <div className="admin-record-heading">
+                        <div className="admin-record-title">{u.displayName}</div>
+                        <div className="admin-record-subtitle">{u.email}</div>
+                      </div>
+                      {!u.isActive && (
+                        <span className="admin-record-badge" style={{ background: '#fee2e2', color: '#b91c1c' }}>
+                          Inactive
+                        </span>
+                      )}
+                    </div>
+                    <div className="admin-record-fields">
+                      {fields.map((f) => (
+                        <label key={f.label} className="grid gap-1 text-xs text-[var(--text-muted)]">
+                          {f.label}
+                          {f.node}
+                        </label>
+                      ))}
+                    </div>
+                    <div className="admin-record-footer">
+                      <label className="inline-flex items-center gap-1.5 text-xs cursor-pointer text-[var(--text-secondary)]">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(u.isPremium)}
+                          onChange={(e) =>
+                            handleUpdateUser(
+                              u,
+                              { isPremium: e.target.checked },
+                              `Set premium=${e.target.checked} for ${u.displayName}`,
+                            )
+                          }
+                        />
+                        <span>Premium</span>
+                      </label>
+                      <div className="flex items-center gap-2">
+                        {profile?.userRole === 'super_admin' && !isSelf && u.userRole !== 'super_admin' && (
+                          <button
+                            type="button"
+                            className="admin-icon-btn danger"
+                            aria-label="Request account cleanup"
+                            title="Request account cleanup"
+                            onClick={() => setDeletionTarget(u)}
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                        {!isSelf && (
+                          <button
+                            type="button"
+                            className={`admin-icon-btn${u.isActive ? ' danger' : ''}`}
+                            aria-label={u.isActive ? 'Deactivate user' : 'Reactivate user'}
+                            title={u.isActive ? 'Deactivate user' : 'Reactivate user'}
+                            onClick={() =>
+                              handleUpdateUser(
+                                u,
+                                {
+                                  isActive: !u.isActive,
+                                  approvalStatus: !u.isActive ? 'approved' : 'rejected',
+                                  approvedBy: profile?.uid || '',
+                                },
+                                `${u.isActive ? 'Deactivated' : 'Reactivated'} ${u.displayName}`,
+                              )
+                            }
+                          >
+                            {u.isActive ? <UserX className="w-4 h-4" /> : <UserCheck className="w-4 h-4" />}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="admin-table">
+              <div className="admin-table-row admin-table-head user-table-row">
+                <div>User</div><div>Role</div><div>Mission</div><div>District</div><div>Church</div><div />
+              </div>
+              {filteredUsers.map((u) => {
+                const isSelf = u.uid === profile?.uid;
+                const fields = buildUserFields(u);
+                return (
+                  <div key={u.uid} className="admin-table-row user-table-row">
+                    <div className="admin-table-cell primary" data-label="User">
+                      <div className="admin-table-cell-text">{u.displayName}</div>
+                      <div className="admin-record-subtitle admin-table-cell-text">{u.email}</div>
+                    </div>
+                    {fields.map((f) => (
+                      <div key={f.label} className="admin-table-cell" data-label={f.label}>
+                        {f.node}
+                      </div>
+                    ))}
+                    <div className="admin-table-cell admin-table-actions" data-label="Actions">
+                      <label className="inline-flex items-center" title="Premium">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(u.isPremium)}
+                          onChange={(e) =>
+                            handleUpdateUser(
+                              u,
+                              { isPremium: e.target.checked },
+                              `Set premium=${e.target.checked} for ${u.displayName}`,
+                            )
+                          }
+                        />
+                      </label>
+                      {profile?.userRole === 'super_admin' && !isSelf && u.userRole !== 'super_admin' && (
+                        <button
+                          type="button"
+                          className="admin-icon-btn danger"
+                          aria-label="Request account cleanup"
+                          title="Request account cleanup"
+                          onClick={() => setDeletionTarget(u)}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
+                      {!isSelf && (
+                        <button
+                          type="button"
+                          className={`admin-icon-btn${u.isActive ? ' danger' : ''}`}
+                          aria-label={u.isActive ? 'Deactivate user' : 'Reactivate user'}
+                          title={u.isActive ? 'Deactivate user' : 'Reactivate user'}
+                          onClick={() =>
                             handleUpdateUser(
                               u,
                               {
-                                userRole: nextRole,
-                                role: nextRole,
-                                roleTitle: ROLE_META[nextRole].label,
-                                level: ROLE_META[nextRole].level,
-                                isAdmin: nextRole === 'super_admin' || nextRole === 'admin',
+                                isActive: !u.isActive,
+                                approvalStatus: !u.isActive ? 'approved' : 'rejected',
+                                approvedBy: profile?.uid || '',
                               },
-                              `Changed ${u.displayName} role to ${ROLE_META[nextRole].label}`,
-                            );
-                          }}
-                          className="px-2.5 py-1.5 text-xs rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] disabled:opacity-60"
+                              `${u.isActive ? 'Deactivated' : 'Reactivated'} ${u.displayName}`,
+                            )
+                          }
                         >
-                          {assignableRoles.map(([key, meta]) => (
-                            <option key={key} value={key}>
-                              {meta.label} (L{meta.level})
-                            </option>
-                          ))}
-                          {!assignableRoles.some(([k]) => k === u.userRole) && (
-                            <option value={u.userRole}>
-                              {ROLE_META[u.userRole]?.label || u.userRole}
-                            </option>
-                          )}
-                        </select>
-                      </td>
-                      <td className="py-3 px-4">
-                        <select
-                          value={u.districtId || ''}
-                          onChange={(e) => {
-                            const dist = districts.find((d) => d.id === e.target.value);
-                            const reg = regions.find((r) => r.id === dist?.regionId);
-                            const mission = missions.find((m) => m.id === (dist?.missionId || u.missionId));
-                            handleUpdateUser(
-                              u,
-                              {
-                                districtId: dist?.id || '',
-                                districtName: dist?.name || '',
-                                regionId: reg?.id || '',
-                                regionName: reg?.name || '',
-                                missionId: dist?.missionId || u.missionId || 'sam_sabah',
-                                missionName: mission?.name || u.missionName || '',
-                                unionId: mission?.unionId || u.unionId || '',
-                                unionName: mission?.unionName || u.unionName || '',
-                              },
-                              `Assigned ${u.displayName} to ${dist?.name || 'Unassigned'}`,
-                            );
-                          }}
-                          className="px-2.5 py-1.5 text-xs rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
-                        >
-                          <option value="">Unassigned</option>
-                          {districts.map((d) => (
-                            <option key={d.id} value={d.id}>
-                              {d.name}
-                            </option>
-                          ))}
-                        </select>
-                      </td>
-                      <td className="py-3 px-4">
-                        <select
-                          value={u.churchId || ''}
-                          onChange={(e) => {
-                            const ch = churches.find((c) => c.id === e.target.value);
-                            handleUpdateUser(
-                              u,
-                              {
-                                churchId: ch?.id || '',
-                                churchName: ch?.name || '',
-                              },
-                              `Assigned ${u.displayName} church to ${ch?.name || 'None'}`,
-                            );
-                          }}
-                          className="px-2.5 py-1.5 text-xs rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
-                        >
-                          <option value="">None</option>
-                          {churches.map((c) => (
-                            <option key={c.id} value={c.id}>
-                              {c.name}
-                            </option>
-                          ))}
-                        </select>
-                      </td>
-                      <td className="py-3 px-4">
-                        <div className="flex items-center gap-3 text-xs">
-                          <label className="inline-flex items-center gap-1 cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={Boolean(u.isPremium)}
-                              onChange={(e) =>
-                                handleUpdateUser(
-                                  u,
-                                  { isPremium: e.target.checked },
-                                  `Set premium=${e.target.checked} for ${u.displayName}`,
-                                )
-                              }
-                            />
-                            <span>Premium</span>
-                          </label>
-                          {!isSelf && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleUpdateUser(
-                                  u,
-                                  {
-                                    isActive: !u.isActive,
-                                    approvalStatus: !u.isActive ? 'approved' : 'rejected',
-                                    approvedBy: profile?.uid || '',
-                                  },
-                                  `${u.isActive ? 'Deactivated' : 'Reactivated'} ${u.displayName}`,
-                                )
-                              }
-                              className={`font-medium ${
-                                u.isActive
-                                  ? 'text-red-600 dark:text-red-400'
-                                  : 'text-emerald-700 dark:text-emerald-400'
-                              }`}
-                            >
-                              {u.isActive ? 'Deactivate' : 'Reactivate'}
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                          {u.isActive ? <UserX className="w-4 h-4" /> : <UserCheck className="w-4 h-4" />}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
       {/* STAFF DIRECTORY & BULK IMPORT */}
-      {tab === 'staff' && (
-        <div className="space-y-5">
-          <div className="border border-[var(--border-hairline)] rounded-xl bg-[var(--bg-surface)] p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-sm font-semibold">Add or Bulk Import Mission Staff</h2>
-              <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] cursor-pointer hover:bg-[var(--bg-subtle)]">
-                <Upload className="w-3.5 h-3.5" />
-                <span>Import CSV / Excel / JSON</span>
-                <input
-                  type="file"
-                  accept=".csv,.xlsx,.xls,.json"
-                  onChange={handleBulkStaffImport}
-                  className="hidden"
-                />
-              </label>
-            </div>
-
-            <form
-              onSubmit={handleAddStaff}
-              className="grid grid-cols-1 sm:grid-cols-5 gap-3 items-end"
-            >
-              <input
-                type="text"
-                required
-                placeholder="Full name *"
-                value={staffName}
-                onChange={(e) => setStaffName(e.target.value)}
-                className="px-3 py-2 text-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
-              />
-              <input
-                type="text"
-                required
-                placeholder="Position *"
-                value={staffPosition}
-                onChange={(e) => setStaffPosition(e.target.value)}
-                className="px-3 py-2 text-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
-              />
-              <input
-                type="email"
-                placeholder="Email"
-                value={staffEmail}
-                onChange={(e) => setStaffEmail(e.target.value)}
-                className="px-3 py-2 text-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
-              />
-              <select
-                value={staffDistrictId}
-                onChange={(e) => setStaffDistrictId(e.target.value)}
-                className="px-3 py-2 text-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
-              >
-                <option value="">Mission Office / Unassigned</option>
-                {districts.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="submit"
-                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-medium rounded-lg bg-[var(--accent-primary)] text-white h-[38px]"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Add Staff</span>
-              </button>
-            </form>
-          </div>
-
-          <div className="border border-[var(--border-hairline)] rounded-xl bg-[var(--bg-surface)] overflow-hidden">
-            <table className="w-full text-left border-collapse text-sm">
-              <thead>
-                <tr className="border-b border-[var(--border-hairline)] text-xs text-[var(--text-muted)]">
-                  <th className="py-3 px-4 font-medium">Name</th>
-                  <th className="py-3 px-4 font-medium">Position</th>
-                  <th className="py-3 px-4 font-medium">District</th>
-                  <th className="py-3 px-4 font-medium">Email</th>
-                  <th className="py-3 px-4 font-medium text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border-hairline)]">
-                {staff.map((s) => (
-                  <tr key={s.id}>
-                    <td className="py-3 px-4 font-medium">{s.fullName}</td>
-                    <td className="py-3 px-4 text-xs text-[var(--text-secondary)]">
-                      {s.position}
-                    </td>
-                    <td className="py-3 px-4 text-xs text-[var(--text-secondary)]">
-                      {labels.district(s.districtId, undefined, s.districtId ? 'District name unavailable' : 'Mission Office')}
-                    </td>
-                    <td className="py-3 px-4 text-xs text-[var(--text-muted)]">
-                      {s.email || '—'}
-                    </td>
-                    <td className="py-3 px-4 text-right">
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          try {
-                            await deleteDoc(doc(db, 'staff', s.id));
-                            notify('Staff entry removed.', 'info');
-                          } catch (err) {
-                            handleFirestoreError(err, OperationType.DELETE, `staff/${s.id}`);
-                          }
-                        }}
-                        className="p-1 text-red-600 dark:text-red-400"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
+      {tab === 'staff' && <AdminStaffPanel />}
 
       {/* LOCATION REQUESTS */}
       {tab === 'requests' && (
@@ -596,15 +641,15 @@ export function AdminStaffUsersPage() {
                   <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
-                      onClick={() => handleReviewRequest(req, 'approved')}
+                      onClick={() => setReviewRequest(req)}
                       className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-lg bg-[var(--accent-primary)] text-white"
                     >
                       <Check className="w-3.5 h-3.5" />
-                      <span>Approve</span>
+                      <span>Review & approve</span>
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleReviewRequest(req, 'rejected')}
+                      onClick={() => setReviewRequest(req)}
                       className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-lg border border-[var(--border-hairline)] text-red-600 dark:text-red-400"
                     >
                       <XCircle className="w-3.5 h-3.5" />

@@ -30,7 +30,7 @@ export const ROLE_META: Record<
   union_maum: {
     label: 'Union MAUM',
     level: 4,
-    summary: 'Union-level read-only access to all mission data across the platform with filter and printing capabilities',
+    summary: 'View data and print report summaries for missions within the assigned union',
   },
   mission_admin: {
     label: 'Mission Admin',
@@ -258,6 +258,13 @@ export interface District {
 }
 
 export interface Church {
+  elderName?: string;
+  elderEmail?: string;
+  elderPhone?: string;
+  address?: string;
+  status?: string;
+  sourceData?: Record<string, unknown>;
+
   id: string;
   missionId: string;
   regionId: string;
@@ -273,6 +280,11 @@ export interface Church {
 }
 
 export interface StaffMember {
+  department?: string;
+  notes?: string;
+  createdBy?: string;
+  sourceData?: Record<string, unknown>;
+
   id: string;
   missionId: string;
   regionId?: string;
@@ -288,6 +300,11 @@ export interface StaffMember {
 }
 
 export interface Department {
+  icon?: string;
+  color?: number;
+  sourcePath?: string;
+  sourceData?: Record<string, unknown>;
+
   id: string;
   missionId: string;
   name: string;
@@ -542,6 +559,9 @@ export interface CalendarEvent {
 }
 
 export interface GlobalEvent {
+  dateTimeLocal?: string;
+  sourceData?: Record<string, unknown>;
+
   id: string;
   missionId: string;
   title: string;
@@ -558,6 +578,12 @@ export interface GlobalEvent {
 }
 
 export interface MissionResource {
+  uploaderName?: string;
+  fileName?: string;
+  fileSize?: number;
+  tags?: string[];
+  sourceData?: Record<string, unknown>;
+
   id: string;
   missionId: string;
   title: string;
@@ -572,6 +598,13 @@ export interface MissionResource {
 }
 
 export interface LocationRequest {
+  type?: 'region' | 'district' | 'church';
+  name?: string;
+  missionId?: string;
+  regionId?: string;
+  targetId?: string;
+  sourceData?: Record<string, unknown>;
+
   id: string;
   userId: string;
   userName: string;

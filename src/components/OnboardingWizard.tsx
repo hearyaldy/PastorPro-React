@@ -3,7 +3,7 @@ import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
 import { Check, MapPinPlus, Sparkles } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useMission } from '../contexts/MissionContext';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { db, reportOperationError, OperationType } from '../lib/firebase';
 import { bootstrapSabahMissionBaseline } from '../lib/seedData';
 import { ROLE_META } from '../types';
 import { useToast } from './Toast';
@@ -138,7 +138,7 @@ export function OnboardingWizard() {
       setReqChurch('');
       setReqNotes('');
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, 'locationRequests');
+      return reportOperationError(err, OperationType.CREATE, 'locationRequests');
     } finally {
       setSubmittingReq(false);
     }

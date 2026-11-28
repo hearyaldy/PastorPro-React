@@ -44,3 +44,31 @@ test('church scope does not attribute district-level Borang B to every church', 
   const model = aggregateMissionReports({ scope: { mission, level: 'church', churchId: 'c' }, profile, year: 2026, month: 11, districts, churches, financial: [], borang: [b('district', { churchId: undefined })] });
   assert.equal(model.monthlyBorang.length, 0); assert.equal(model.completion, 0); assert.equal(model.missingChurches.length, 1);
 });
+
+test('Union MAUM compares missions only within its assigned union and cannot write', () => {
+  const union = readUserProfile('union-reader', { userRole: 'unionMAUM', unionId: 'u', isActive: true, isApproved: true });
+  const own = { ...mission, unionId: 'u' };
+  const access = reportingAccess(union, own, districts, churches);
+  assert.equal(access.leadership, true);
+  assert.equal(access.canCompare, true);
+  assert.equal(access.canWrite, false);
+  assert.deepEqual(reportQuerySpecs(union, { mission: own, level: 'mission' }, districts, churches), {
+    finance: [{ field: 'missionId', value: own.id }], borang: [{ field: 'missionId', value: own.id }],
+  });
+  for (const blocked of [{ ...own, unionId: 'other' }, { ...own, unionId: undefined }]) {
+    assert.equal(reportingAccess(union, blocked, districts, churches).leadership, false);
+    assert.deepEqual(reportQuerySpecs(union, { mission: blocked, level: 'mission' }, districts, churches).finance, []);
+  }
+  assert.equal(reportingAccess({ ...union, unionId: undefined }, own, districts, churches).canCompare, false);
+  assert.equal(reportingAccess({ ...union, isActive: false }, own, districts, churches).canCompare, false);
+});
+
+test('Union MAUM capabilities expose reports without administration or submission', async () => {
+  const { getCapabilities } = await import('../../src/types');
+  const union = readUserProfile('reader', { userRole: 'unionMAUM', unionId: 'u', isActive: true });
+  const capabilities = getCapabilities(union);
+  for (const [key, enabled] of Object.entries(capabilities)) {
+    const expected = ['canAccessAllBorangB', 'canAccessAllFinancialReports', 'canAccessDepartmentReports', 'isReadOnlyOfficer'].includes(key);
+    assert.equal(enabled, expected, key);
+  }
+});

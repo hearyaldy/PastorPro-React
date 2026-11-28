@@ -16,3 +16,12 @@ test('shared records retain answers and other people’s attribution while anony
   assert.equal(result.treasurerId, ''); assert.equal(source.submittedByName, 'Alice');
   assert.deepEqual(anonymizeAttribution(result, 'a', 'deleted_random'), result);
 });
+
+test('admin cleanup requires an active authoritative Super Admin and protects self/Super Admin accounts', async () => {
+  const { adminDeletionError } = await import('../deletion-policy.js');
+  const actor = { userRole: 'superAdmin', isActive: true, isApproved: true, approvalStatus: 'approved' }, target = { userRole: 'user' };
+  assert.equal(adminDeletionError(actor, target, 'operator', 'target'), null);
+  for (const unsafe of [{ ...actor, userRole: 'user', role: 'Super Admin' }, { ...actor, isActive: false }, { ...actor, isApproved: false }, { ...actor, deletionPending: true }]) assert.equal(adminDeletionError(unsafe, target, 'operator', 'target'), 'permission-denied');
+  assert.equal(adminDeletionError(actor, actor, 'operator', 'other-super'), 'protected-target');
+  assert.equal(adminDeletionError(actor, target, 'operator', 'operator'), 'protected-target');
+});

@@ -1,10 +1,12 @@
+import { reportUserError } from '../lib/userErrors';
+import { DEFAULT_EMAIL_DOMAINS, emailDomains, validateDomains } from '../lib/adminData';
 import { appPath } from '../lib/appPaths';
 import { useEffect, useState } from 'react';
 import { doc, onSnapshot, serverTimestamp, setDoc } from 'firebase/firestore';
 import { Check, Info, LogOut, Moon, ShieldCheck, Sun } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { LIGHT_THEME_PRESETS, useTheme } from '../contexts/ThemeContext';
-import { db, handleFirestoreError, OperationType, reportListenerError } from '../lib/firebase';
+import { db, reportOperationError, OperationType, reportListenerError } from '../lib/firebase';
 import { useToast } from '../components/Toast';
 
 type FontScale = 'compact' | 'standard' | 'comfortable';
@@ -68,9 +70,7 @@ export function SettingsPage({
           allowedDomains?: string[];
           maintenanceMode?: boolean;
         };
-        if (Array.isArray(data.allowedDomains) && data.allowedDomains.length > 0) {
-          setDomainsInput(data.allowedDomains.join(', '));
-        }
+        setDomainsInput(emailDomains(data).join(', '));
         if (typeof data.maintenanceMode === 'boolean') {
           setMaintenanceMode(data.maintenanceMode);
         }
@@ -85,11 +85,8 @@ export function SettingsPage({
   const handleSaveAdminSettings = async () => {
     if (!profile) return;
     setSavingDomains(true);
-    const allowedDomains = domainsInput
-      .split(',')
-      .map((s) => s.trim().toLowerCase())
-      .filter(Boolean)
-      .slice(0, 50);
+    let allowedDomains: string[];
+    try { allowedDomains = validateDomains(domainsInput); } catch (error) { setSavingDomains(false); notify(reportUserError(error), 'error'); return; }
 
     try {
       await setDoc(
@@ -97,6 +94,7 @@ export function SettingsPage({
         {
           key: 'emailDomains',
           allowedDomains,
+          domains: allowedDomains,
           appVersion: '3.2.0',
           maintenanceMode,
           updatedBy: profile.uid,
@@ -106,7 +104,8 @@ export function SettingsPage({
       );
       notify('Platform governance settings saved.', 'success');
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, 'settings/emailDomains');
+      notify('Could not save email domains. Your entries are kept.', 'error');
+      reportListenerError(err, OperationType.WRITE, 'settings/emailDomains');
     } finally {
       setSavingDomains(false);
     }
@@ -266,6 +265,7 @@ export function SettingsPage({
                 <label className="block text-xs text-[var(--text-secondary)] mb-1">
                   Allowed Email Domains (comma-separated)
                 </label>
+                <button type="button" onClick={() => setDomainsInput([...new Set([...emailDomains({ domains: domainsInput.split(',') }), ...DEFAULT_EMAIL_DOMAINS])].join(', '))} className="text-sm underline min-h-11">Add default domains to this draft</button>
                 <input
                   type="text"
                   value={domainsInput}

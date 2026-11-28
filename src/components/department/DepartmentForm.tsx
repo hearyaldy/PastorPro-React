@@ -1,3 +1,4 @@
+import { reportUserError } from '../../lib/userErrors';
 import { useState } from 'react';
 import { CheckCircle2, FileText } from 'lucide-react';
 import { useUnsavedChanges } from '../../hooks/useUnsavedChanges';
@@ -36,9 +37,9 @@ export function DepartmentForm({ template, initialValues = {}, context, editing 
     const found = validateAnswers(template, values); setErrors(found);
     if (Object.keys(found).length) { const first = template.steps.findIndex((_, index) => Object.keys(validateAnswers(template, values, index)).length > 0); setStep(Math.max(first, 0)); return; }
     setBusy(true); setError('');
-    try { await onSubmit(values); setDirty(false); setSubmitted(true); } catch (err) { setError(err instanceof Error ? err.message : 'Unable to submit. Your answers have been kept.'); } finally { setBusy(false); }
+    try { await onSubmit(values); setDirty(false); setSubmitted(true); } catch (err) { setError(reportUserError(err, 'Unable to submit. Your answers have been kept.')); } finally { setBusy(false); }
   };
-  return <div className="department-forms"><div className="df-form-column">
+  return <div className="department-forms quarterly-report-canvas"><div className="df-form-column">
     <button className="df-text-button" onClick={close} disabled={busy}>← {preview ? 'Back to editor' : 'Back to reports'}</button>
     <header className="df-card df-title"><div className="df-eyebrow"><FileText size={18} />{preview ? 'Form preview' : 'Quarterly department report'}</div><h2>{template.name}</h2>{template.description && <p>{template.description}</p>}<p className="df-context">{context}</p><div className="df-title-footer">{preview ? 'Preview only · answers are not saved' : submitted ? 'Response recorded' : <><span className="df-required">* Indicates required question</span><span>{dirty ? 'Unsaved answers' : editing ? 'Editing saved response' : 'New response'}</span></>}</div></header>
     {submitted ? <section className="df-card df-confirmation" role="status"><CheckCircle2 size={40} /><h3>{editing ? 'Your response has been updated' : 'Your response has been recorded'}</h3><p>{context}</p><p>You can reopen this report to view, edit, or print the saved response.</p><button className="df-primary" onClick={onClose}>Back to reports</button></section> : <>

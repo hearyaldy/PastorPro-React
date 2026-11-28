@@ -25,6 +25,7 @@ import {
   Mail,
   Phone,
   Plus,
+  Printer,
   Search,
   Trash2,
   UserPlus,
@@ -33,7 +34,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useMission } from '../contexts/MissionContext';
-import { db, handleFirestoreError, OperationType, reportListenerError } from '../lib/firebase';
+import { db, reportOperationError, OperationType, reportListenerError } from '../lib/firebase';
 import { MONTHS } from '../lib/exportUtils';
 import { useToast } from '../components/Toast';
 import type { NavRouteId } from '../components/WorkspaceShell';
@@ -254,7 +255,7 @@ export function MyMinistryPage({
       }
       setModalOpen(false);
     } catch (err) {
-      handleFirestoreError(
+      return reportOperationError(
         err,
         editing ? OperationType.UPDATE : OperationType.CREATE,
         editing ? `ministry_team/${editing.id}` : 'ministry_team',
@@ -275,7 +276,7 @@ export function MyMinistryPage({
         'info',
       );
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `ministry_team/${member.id}`);
+      return reportOperationError(err, OperationType.UPDATE, `ministry_team/${member.id}`);
     }
   };
 
@@ -284,7 +285,7 @@ export function MyMinistryPage({
       await deleteDoc(doc(db, 'ministry_team', member.id));
       notify(`${member.fullName} removed from ministry team.`, 'info');
     } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `ministry_team/${member.id}`);
+      return reportOperationError(err, OperationType.DELETE, `ministry_team/${member.id}`);
     }
   };
 
@@ -326,23 +327,34 @@ export function MyMinistryPage({
         </div>
       </div>
 
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="font-semibold">Ministry overview</h3>
+        <button
+          type="button"
+          className="admin-icon-btn no-print shrink-0"
+          aria-label="Preview / print ministry statistics"
+          title="Preview / print ministry statistics"
+          onClick={() => setPreview({
+            title: 'District Ministry Statistics', subtitle: myDistrict?.name || profile?.displayName || '', filename: 'Ministry_Statistics',
+            summary: [['Churches', districtChurches.length], ['Membership', totalDistrictMembers], ['Team Members', team.length]],
+            sections: [{ title: 'Assigned Churches', columns: ['Church', 'Membership'], rows: districtChurches.map(church => [church.name, church.memberCount || 0]) },
+              { title: 'Ministry Team', columns: ['Name', 'Role', 'Church'], rows: team.map(member => [member.fullName, member.role, member.churchName || '-']) }],
+          })}
+        >
+          <Printer className="w-4 h-4" />
+        </button>
+      </div>
       <StatisticsCards items={[
         { label: 'Assigned Churches', value: districtChurches.length, icon: 'people', color: 'blue' },
         { label: 'District Membership', value: totalDistrictMembers.toLocaleString(), icon: 'people', color: 'green' },
         { label: 'Elders & Ministry Team', value: `${elderCount} / ${team.length}`, icon: 'people', color: 'purple' },
         { label: `${MONTHS[currentMonth - 1]} Borang B`, value: currentBorangB ? currentBorangB.status === 'submitted' ? 'Submitted' : 'Draft Saved' : 'Not Started', icon: 'check', color: 'orange' },
       ]} />
-      <button className="no-print text-xs border border-[var(--border-hairline)] rounded-lg px-3 py-2" onClick={() => setPreview({
-        title: 'District Ministry Statistics', subtitle: myDistrict?.name || profile?.displayName || '', filename: 'Ministry_Statistics',
-        summary: [['Churches', districtChurches.length], ['Membership', totalDistrictMembers], ['Team Members', team.length]],
-        sections: [{ title: 'Assigned Churches', columns: ['Church', 'Membership'], rows: districtChurches.map(church => [church.name, church.memberCount || 0]) },
-          { title: 'Ministry Team', columns: ['Name', 'Role', 'Church'], rows: team.map(member => [member.fullName, member.role, member.churchName || '-']) }],
-      })}>Preview / Print Ministry Statistics</button>
       {preview && <ReportPreview report={preview} onClose={() => setPreview(null)} />}
 
       {/* Tabs + Controls */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="inline-flex p-1 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-hairline)] self-start">
+        <div className="inline-flex flex-wrap max-w-full gap-1 p-1 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-hairline)] self-start">
           {(
             [
               ['team', `Ministry Team & Elders (${team.length})`],
@@ -641,8 +653,8 @@ export function MyMinistryPage({
 
       {/* ADD / EDIT TEAM MEMBER MODAL */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4">
-          <div className="max-w-md w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden">
+        <div role="dialog" aria-modal="true" aria-label="Ministry team member" className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4">
+          <div className="app-modal-panel max-w-md w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden">
             <div className="px-6 py-4 border-b border-[var(--border-hairline)] flex items-center justify-between">
               <h3 className="text-base font-display font-semibold">
                 {editing ? 'Edit Team Member' : 'Add Elder / Ministry Leader'}
@@ -651,7 +663,7 @@ export function MyMinistryPage({
                 type="button"
                 onClick={() => setModalOpen(false)}
                 className="p-1 text-[var(--text-muted)]"
-              >
+               aria-label="Close dialog">
                 <X className="w-4 h-4" />
               </button>
             </div>

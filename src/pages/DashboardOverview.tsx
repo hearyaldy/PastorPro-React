@@ -1,5 +1,7 @@
 import { useHierarchyLabels } from '../hooks/useHierarchyLabels';
 import { StatisticsCards } from '../components/StatisticsCards';
+import { MissionLicenseStatus } from '../components/admin/MissionLicenseStatus';
+import { assignedMission } from '../lib/missionReporting';
 import { ReportPreview } from '../components/ReportPreview';
 import type { PrintableReport } from '../lib/pdfReport';
 import { readAppointment, readTodo } from '../lib/scheduleViews';
@@ -21,6 +23,7 @@ import {
   ClipboardList,
   FileSpreadsheet,
   FolderKanban,
+  Printer,
   Sparkles,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
@@ -57,6 +60,13 @@ export function DashboardOverview({
   const [todos, setTodos] = useState<TodoItem[]>([]);
   const [loadingData, setLoadingData] = useState(true);
   const [bootstrapping, setBootstrapping] = useState(false);
+  const [licenseMissionId, setLicenseMissionId] = useState('');
+  const licenseMissions = missions.filter(mission => profile?.userRole !== 'union_maum' || (!!profile.unionId && mission.unionId === profile.unionId));
+  const canSelectLicenseMission = !!profile && ['super_admin', 'admin', 'union_maum'].includes(profile.userRole);
+  const assigned = profile ? assignedMission(profile, licenseMissions) : null;
+  const licenseMission = canSelectLicenseMission && licenseMissionId
+    ? licenseMissions.find(mission => mission.id === licenseMissionId)
+    : assigned;
 
   const now = new Date();
   const currentYear = now.getFullYear();
@@ -174,6 +184,20 @@ export function DashboardOverview({
           <h2 className="text-2xl font-display font-semibold tracking-tight mt-1">
             Welcome back, {profile?.displayName}
           </h2>
+          <section aria-label="Mission license information" className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--text-muted)]">
+            {canSelectLicenseMission && licenseMissions.length > 1 ? <select
+              aria-label="License information mission"
+              className="min-h-11 min-w-0 max-w-full bg-transparent py-2 pr-5 text-xs text-[var(--text-muted)]"
+              value={licenseMissionId || assigned?.id || ''}
+              onChange={event => setLicenseMissionId(event.target.value)}
+            >
+              <option value="">Choose mission</option>
+              {licenseMissions.map(mission => <option key={mission.id} value={mission.id}>{mission.name}</option>)}
+            </select> : licenseMission && <span>{licenseMission.name}</span>}
+            {loadingHierarchy ? <span role="status">Loading license…</span> : licenseMission ?
+              <MissionLicenseStatus key={licenseMission.id} missionId={licenseMission.id} showEmpty compact /> :
+              <span>{canSelectLicenseMission ? 'Select a mission to view its license.' : 'No mission assigned'}</span>}
+          </section>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -214,20 +238,31 @@ export function DashboardOverview({
         </div>
       )}
 
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="font-semibold">Overview</h3>
+        <button
+          type="button"
+          className="admin-icon-btn no-print shrink-0"
+          aria-label="Preview / print statistics"
+          title="Preview / print statistics"
+          onClick={() => setPreview({
+            title: 'Ministry Statistics Overview', subtitle: profile?.displayName || '', filename: 'Ministry_Statistics',
+            summary: [['Pending Todos', openTodos.length], ['Upcoming Events', upcomingEventCount], ['Activities', recentActivities.length]],
+            sections: [{ title: 'Pastoral Activities', columns: ['Date', 'Activities', 'KM'], rows: recentActivities.map(item => [item.date, item.title, item.mileage]) },
+              { title: 'Upcoming Appointments', columns: ['Date', 'Title'], rows: scheduledAppointments.map(item => [item.dateTime, item.title]) },
+              { title: 'Upcoming Events', columns: ['Date', 'Title'], rows: localEvents.filter(item => new Date(item.startDate).getTime() > Date.now()).map(item => [item.startDate, item.title]) },
+              { title: 'Pending Todos', rows: openTodos.map(item => [item.title, item.priority]) }],
+          })}
+        >
+          <Printer className="w-4 h-4" />
+        </button>
+      </div>
       <StatisticsCards items={[
         { label: 'Pending Todos', value: openTodos.length, icon: 'check', color: 'blue' },
         { label: 'Upcoming Events & Appointments', value: upcomingEventCount, icon: 'calendar', color: 'orange' },
         { label: 'Activities', value: recentActivities.length, icon: 'activity', color: 'green' },
         { label: `${MONTHS[currentMonth - 1]} Borang B`, value: currentBorangB ? currentBorangB.status === 'submitted' ? 'Submitted' : 'Draft Saved' : 'Not Started', icon: 'check', color: 'purple' },
       ]} />
-      <button className="no-print text-xs border border-[var(--border-hairline)] rounded-lg px-3 py-2" onClick={() => setPreview({
-        title: 'Ministry Statistics Overview', subtitle: profile?.displayName || '', filename: 'Ministry_Statistics',
-        summary: [['Pending Todos', openTodos.length], ['Upcoming Events', upcomingEventCount], ['Activities', recentActivities.length]],
-        sections: [{ title: 'Pastoral Activities', columns: ['Date', 'Activities', 'KM'], rows: recentActivities.map(item => [item.date, item.title, item.mileage]) },
-          { title: 'Upcoming Appointments', columns: ['Date', 'Title'], rows: scheduledAppointments.map(item => [item.dateTime, item.title]) },
-          { title: 'Upcoming Events', columns: ['Date', 'Title'], rows: localEvents.filter(item => new Date(item.startDate).getTime() > Date.now()).map(item => [item.startDate, item.title]) },
-          { title: 'Pending Todos', rows: openTodos.map(item => [item.title, item.priority]) }],
-      })}>Preview / Print Statistics</button>
       {preview && <ReportPreview report={preview} onClose={() => setPreview(null)} />}
 
       {/* Role-Specific Quick Modules */}

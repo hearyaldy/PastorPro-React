@@ -1,3 +1,4 @@
+import { MissionLicenseStatus } from '../components/admin/MissionLicenseStatus';
 import { useHierarchyLabels } from '../hooks/useHierarchyLabels';
 import { MissionReportingDashboard, type MissionReportContext } from '../components/MissionReportingDashboard';
 import { assignedMission, hasAlias, missionEntities } from '../lib/missionReporting';
@@ -13,6 +14,7 @@ import {
   Mail,
   MapPin,
   Phone,
+  Printer,
   Search,
   Users,
 } from 'lucide-react';
@@ -50,7 +52,8 @@ export function MyMissionPage({
 
   const activeMission = useMemo(() => {
     if (!profile) return null;
-    if (profile.userRole === 'super_admin' && selectedMissionId) return missions.find(mission => mission.id === selectedMissionId) || null;
+    if (['super_admin', 'union_maum'].includes(profile.userRole) && selectedMissionId) return missions.find(mission => mission.id === selectedMissionId && (profile.userRole !== 'union_maum' || (!!profile.unionId && mission.unionId === profile.unionId))) || null;
+    if (profile.userRole === 'union_maum') return missions.find(mission => mission.unionId === profile.unionId) || null;
     return assignedMission(profile, missions);
   }, [selectedMissionId, profile, missions]);
   const entities = useMemo(() => activeMission ? missionEntities(activeMission, districts, churches, staff) : { districts: [], churches: [], staff: [] }, [activeMission, districts, churches, staff]);
@@ -147,7 +150,7 @@ export function MyMissionPage({
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
             <Globe2 className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-            <span>{parentUnion ? `${parentUnion.name} (${parentUnion.code})` : 'Malaysia Union Mission'}</span>
+            <span>{parentUnion ? `${parentUnion.name} (${parentUnion.code})` : profile?.unionName || 'Union not assigned'}</span>
             {activeMission?.country && (
               <>
                 <span aria-hidden="true">·</span>
@@ -158,6 +161,7 @@ export function MyMissionPage({
           <h2 className="text-xl font-display font-semibold tracking-tight">
             {activeMission ? `${activeMission.name} (${activeMission.code})` : 'Mission Directory'}
           </h2>
+          {activeMission && <div><MissionLicenseStatus missionId={activeMission.id} compact /></div>}
           <div className="flex flex-wrap items-center gap-4 text-xs text-[var(--text-secondary)]">
             {activeMission?.headquarters && (
               <span className="inline-flex items-center gap-1.5">
@@ -172,13 +176,13 @@ export function MyMissionPage({
           </div>
         </div>
 
-        {profile?.userRole === 'super_admin' && (
+        {profile && ['super_admin', 'union_maum'].includes(profile.userRole) && (
           <div className="shrink-0">
             <label className="block text-[11px] text-[var(--text-muted)] mb-1">
               Viewing Mission
             </label>
             <select
-              value={selectedMissionId}
+              value={selectedMissionId || (profile?.userRole === 'union_maum' ? activeMission?.id || '' : '')}
               onChange={(e) => {
                 setSelectedMissionId(e.target.value);
                 setRegionFilter('all');
@@ -186,8 +190,8 @@ export function MyMissionPage({
               }}
               className="px-3 py-2 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
             >
-              <option value="">My assigned mission</option>
-              {missions.map((m) => (
+              {profile?.userRole !== 'union_maum' && <option value="">My assigned mission</option>}
+              {missions.filter(m => profile?.userRole !== 'union_maum' || (!!profile.unionId && m.unionId === profile.unionId)).map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.name} ({m.code})
                 </option>
@@ -197,97 +201,115 @@ export function MyMissionPage({
         )}
       </div>
 
-      {!loadingHierarchy && !activeMission && <div role="status" className="rounded-xl border border-amber-300 bg-amber-50 text-amber-900 p-5">Your account has no matching mission assignment. Ask an administrator to assign your mission{profile?.userRole === 'super_admin' ? ', or select a mission above' : ''}.</div>}
+      {!loadingHierarchy && !activeMission && <div role="status" className="rounded-xl border border-amber-300 bg-amber-50 text-amber-900 p-5">{profile?.userRole === 'union_maum' ? 'No missions are available under your assigned union. Ask an administrator to check your union assignment.' : 'Your account has no matching mission assignment. Ask an administrator to assign your mission'}{profile?.userRole === 'super_admin' ? ', or select a mission above' : ''}.</div>}
       {activeMission && profile && <MissionReportingDashboard key={`${profile.uid}:${profile.userRole}:${activeMission.id}`} profile={profile} mission={activeMission} districts={missionDistricts} churches={missionChurches}
         onBorang={context => onReportNavigate('borang-b', context)} onFinance={context => onReportNavigate('financial-reports', context)} />}
-      <h3 className="font-semibold">Mission Directory · {activeMission?.name || 'No mission assigned'}</h3>
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="font-semibold">Mission Directory · {activeMission?.name || 'No mission assigned'}</h3>
+        <button
+          type="button"
+          className="admin-icon-btn no-print shrink-0"
+          aria-label="Preview / print mission statistics"
+          title="Preview / print mission statistics"
+          onClick={() => setPreview({
+            title: 'Mission Statistics & Directory', subtitle: activeMission?.name || '', filename: 'Mission_Statistics',
+            summary: [['Churches', missionChurches.length], ['Membership', totalMembers], ['Workers', missionStaff.length]],
+            sections: [{ title: 'Churches', columns: ['Church', 'District', 'Membership'], rows: missionChurches.map(church => [church.name, labels.district(church.districtId), church.memberCount || 0]) },
+              { title: 'Mission Workers', columns: ['Name', 'Position', 'Email'], rows: missionStaff.map(member => [member.fullName, member.position, member.email || '-']) }],
+          })}
+        >
+          <Printer className="w-4 h-4" />
+        </button>
+      </div>
       <StatisticsCards items={[
         { label: 'Regions & Districts', value: `${missionRegions.length} / ${missionDistricts.length}`, icon: 'distance', color: 'blue' },
         { label: 'Organized Churches', value: missionChurches.length, icon: 'people', color: 'purple' },
         { label: 'Reported Membership', value: totalMembers.toLocaleString(), icon: 'people', color: 'green' },
         { label: 'Mission Workers', value: missionStaff.length, icon: 'people', color: 'orange' },
       ]} />
-      <button className="no-print text-xs border border-[var(--border-hairline)] rounded-lg px-3 py-2" onClick={() => setPreview({
-        title: 'Mission Statistics & Directory', subtitle: activeMission?.name || '', filename: 'Mission_Statistics',
-        summary: [['Churches', missionChurches.length], ['Membership', totalMembers], ['Workers', missionStaff.length]],
-        sections: [{ title: 'Churches', columns: ['Church', 'District', 'Membership'], rows: missionChurches.map(church => [church.name, labels.district(church.districtId), church.memberCount || 0]) },
-          { title: 'Mission Workers', columns: ['Name', 'Position', 'Email'], rows: missionStaff.map(member => [member.fullName, member.position, member.email || '-']) }],
-      })}>Preview / Print Mission Statistics</button>
       {preview && <ReportPreview report={preview} onClose={() => setPreview(null)} />}
 
       {/* Segmented Tabs + Search */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="inline-flex p-1 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-hairline)] self-start overflow-x-auto max-w-full">
-          {(
-            [
-              ['overview', 'Mission Overview'],
-              ['districts', `Districts (${missionDistricts.length})`],
-              ['churches', `Churches (${missionChurches.length})`],
-              ['staff', `Staff & Pastors (${missionStaff.length})`],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setTab(id)}
-              className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                tab === id
-                  ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
-                  : 'text-[var(--text-secondary)]'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
-        {tab !== 'overview' && (
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="relative">
-              <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search directory..."
-                className="pl-9 pr-3 py-2 text-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] w-56"
-              />
-            </div>
-            {(tab === 'districts' || tab === 'churches') && (
-              <select
-                value={regionFilter}
-                onChange={(e) => {
-                  setRegionFilter(e.target.value);
-                  setDistrictFilter('all');
-                }}
-                className="px-3 py-2 text-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
+      <div className="admin-toolbar">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="inline-flex flex-wrap max-w-full gap-1 p-1 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-hairline)] self-start">
+            {(
+              [
+                ['overview', 'Mission Overview'],
+                ['districts', `Districts (${missionDistricts.length})`],
+                ['churches', `Churches (${missionChurches.length})`],
+                ['staff', `Staff & Pastors (${missionStaff.length})`],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setTab(id)}
+                className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                  tab === id
+                    ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
+                    : 'text-[var(--text-secondary)]'
+                }`}
               >
-                <option value="all">All Regions</option>
-                {missionRegions.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name}
-                  </option>
-                ))}
-              </select>
-            )}
-            {(tab === 'churches' || tab === 'staff') && (
-              <select
-                value={districtFilter}
-                onChange={(e) => setDistrictFilter(e.target.value)}
-                className="px-3 py-2 text-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
-              >
-                <option value="all">All Districts</option>
-                {missionDistricts
-                  .filter((d) => regionFilter === 'all' || d.regionId === regionFilter)
-                  .map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.name}
-                    </option>
-                  ))}
-              </select>
-            )}
+                {label}
+              </button>
+            ))}
           </div>
-        )}
+
+          {tab !== 'overview' && (
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="relative">
+                <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search directory..."
+                  className="pl-9 pr-3 py-2 text-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] w-56"
+                />
+              </div>
+              {(tab === 'districts' || tab === 'churches') && (
+                <div className="relative">
+                  <MapPin className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <select
+                    value={regionFilter}
+                    onChange={(e) => {
+                      setRegionFilter(e.target.value);
+                      setDistrictFilter('all');
+                    }}
+                    className="pl-9 pr-3 py-2 text-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
+                  >
+                    <option value="all">All Regions</option>
+                    {missionRegions.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+              {(tab === 'churches' || tab === 'staff') && (
+                <div className="relative">
+                  <Building2 className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <select
+                    value={districtFilter}
+                    onChange={(e) => setDistrictFilter(e.target.value)}
+                    className="pl-9 pr-3 py-2 text-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
+                  >
+                    <option value="all">All Districts</option>
+                    {missionDistricts
+                      .filter((d) => regionFilter === 'all' || d.regionId === regionFilter)
+                      .map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.name}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* TAB: OVERVIEW */}

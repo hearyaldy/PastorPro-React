@@ -31,14 +31,14 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useMission } from '../contexts/MissionContext';
-import { db, handleFirestoreError, OperationType, reportListenerError } from '../lib/firebase';
+import { db, reportOperationError, OperationType, reportListenerError } from '../lib/firebase';
 import {
   exportToCsv,
   exportToExcel,
   formatCurrencyRM,
   MONTHS,
 } from '../lib/exportUtils';
-import { missionQuery } from '../lib/queryScope';
+import { missionQuery, listenMissionData } from '../lib/queryScope';
 import { useToast } from '../components/Toast';
 import type {
   FamData,
@@ -120,20 +120,20 @@ export function FinancialReportsPage({ initialContext }: { initialContext?: Miss
             where('submittedBy', '==', profile.uid),
           );
 
-    const unsub = onSnapshot(
-      q,
+    const unsub = listenMissionData(db, 'financial_reports', profile,
       (snap) => {
         const items = snap.docs
           .map((d) => readFinancialReport(d.id, d.data()))
           .filter((item): item is FinancialReport => item !== null)
           .sort((a, b) => (b.year - a.year) || (b.month - a.month));
         setReports(items);
-        setLoading(false);
+        setLoading(Boolean(snap.loading));
       },
       (err) => {
         setLoading(false);
         reportListenerError(err, OperationType.LIST, 'financial_reports');
       },
+      q,
     );
     return () => unsub();
   }, [profile, capabilities.canAccessAllFinancialReports]);
@@ -215,14 +215,14 @@ export function FinancialReportsPage({ initialContext }: { initialContext?: Miss
         setFamExpenses(DEFAULT_FAM_EXPENSES.map((i) => ({ ...i })));
       }
     } catch (err) {
-      handleFirestoreError(err, OperationType.GET, `fam_data/${famDocId}`);
+      return reportOperationError(err, OperationType.GET, `fam_data/${famDocId}`);
     }
     setEditorOpen(true);
   };
 
   const handleSaveFinancialAndFam = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!profile) return;
+    if (!profile || capabilities.isReadOnlyOfficer) return;
     const selectedChurch = churches.find((c) => c.id === churchId);
     if (!selectedChurch) {
       notify('Please select a church from the Mission directory.', 'error');
@@ -303,7 +303,7 @@ export function FinancialReportsPage({ initialContext }: { initialContext?: Miss
       notify('Financial report & 1:1 FAM breakdown saved.', 'success');
       setEditorOpen(false);
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `financial_reports/${reportId}`);
+      return reportOperationError(err, OperationType.WRITE, `financial_reports/${reportId}`);
     } finally {
       setSaving(false);
     }
@@ -606,7 +606,7 @@ export function FinancialReportsPage({ initialContext }: { initialContext?: Miss
 
       {/* Financial + 1:1 FAM Modal */}
       {editorOpen && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex justify-end no-print">
+        <div role="dialog" aria-modal="true" aria-label="Financial report entry" className="fixed inset-0 z-50 bg-black/40 flex justify-end no-print">
           <div className="max-w-3xl w-full h-full bg-[var(--bg-surface)] border-l border-[var(--border-hairline)] overflow-y-auto">
             <div className="sticky top-0 z-10 px-6 py-4 bg-[var(--bg-surface)] border-b border-[var(--border-hairline)] flex items-center justify-between">
               <div>
@@ -623,12 +623,13 @@ export function FinancialReportsPage({ initialContext }: { initialContext?: Miss
                 type="button"
                 onClick={() => setEditorOpen(false)}
                 className="p-1.5 rounded-lg border border-[var(--border-hairline)]"
-              >
+               aria-label="Close dialog">
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveFinancialAndFam} className="p-6 space-y-8">
+            <form onSubmit={handleSaveFinancialAndFam} className="p-6">
+              <fieldset disabled={capabilities.isReadOnlyOfficer} className="space-y-8">
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                 <div className="sm:col-span-2">
                   <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
@@ -946,6 +947,7 @@ export function FinancialReportsPage({ initialContext }: { initialContext?: Miss
                   </button>
                 </div>
               )}
+              </fieldset>
             </form>
           </div>
         </div>
@@ -953,8 +955,8 @@ export function FinancialReportsPage({ initialContext }: { initialContext?: Miss
 
       {/* Edit History Modal */}
       {historyDrawer && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4 no-print">
-          <div className="max-w-md w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 space-y-4">
+        <div role="dialog" aria-modal="true" aria-label="Financial report history" className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4 no-print">
+          <div className="app-modal-panel max-w-md w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-display font-semibold">
                 Edit Audit History · {historyDrawer.churchName}
@@ -963,7 +965,7 @@ export function FinancialReportsPage({ initialContext }: { initialContext?: Miss
                 type="button"
                 onClick={() => setHistoryDrawer(null)}
                 className="p-1 text-[var(--text-muted)]"
-              >
+               aria-label="Close dialog">
                 <X className="w-4 h-4" />
               </button>
             </div>

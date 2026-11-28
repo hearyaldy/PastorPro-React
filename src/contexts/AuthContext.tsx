@@ -1,6 +1,9 @@
+import { userErrorMessage } from '../lib/userErrors';
+import { useToast } from '../components/Toast';
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import {
   onAuthStateChanged,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut as firebaseSignOut,
@@ -29,7 +32,6 @@ import {
   ROLE_META,
   type RoleCapabilities,
   type UserProfile,
-  type UserRole,
 } from '../types';
 
 interface AuthContextValue {
@@ -41,6 +43,7 @@ interface AuthContextValue {
   connectionOk: boolean;
   signInWithGoogle: () => Promise<void>;
   signInWithEmail: (email: string, password: string) => Promise<void>;
+  resetPassword: (email: string) => Promise<void>;
   signOut: () => Promise<void>;
   updateOwnProfile: (updates: Partial<UserProfile>) => Promise<void>;
   bypassOnboarding: () => Promise<void>;
@@ -65,11 +68,14 @@ function setLocalOnboardingBypass(uid: string) {
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const { notify, dismissErrors } = useToast();
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
   const [connectionOk, setConnectionOk] = useState(true);
+
+  useEffect(() => { if (authError) notify(authError, 'error'); }, [authError, notify]);
 
   useEffect(() => {
     testConnection().then(setConnectionOk);
@@ -111,25 +117,39 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         async (snap) => {
           if (auth.currentUser?.uid !== fbUser.uid) return;
           if (!snap.exists()) {
-            const isBootstrapAdmin = isBootstrapEmail;
-            const initialRole: UserRole = isBootstrapAdmin
-              ? 'super_admin'
-              : 'user';
+            if (!isBootstrapEmail) {
+              // New accounts are only created by the PastorPro mobile app; the web app signs
+              // existing accounts in but never registers one on first contact. Signing out
+              // triggers another onAuthStateChanged pass that resets authError to null, so the
+              // message is delivered as a toast directly instead of through authError/state.
+              notify(
+                'No PastorPro account was found for this sign-in. Create your account in the PastorPro mobile app first, then sign in here.',
+                'error',
+              );
+              setProfile(null);
+              setLoading(false);
+              try {
+                await firebaseSignOut(auth);
+              } catch (err) {
+                console.warn('Sign-out after unregistered account check failed:', err);
+              }
+              return;
+            }
             const newProfile = {
               uid: fbUser.uid,
               email: fbUser.email || '',
               displayName: fbUser.displayName || fbUser.email || 'Pastor User',
               photoURL: fbUser.photoURL || '',
-              userRole: storedUserRole(initialRole),
-              role: initialRole,
-              roleTitle: ROLE_META[initialRole].label,
-              isAdmin: isBootstrapAdmin,
-              level: ROLE_META[initialRole].level,
+              userRole: storedUserRole('super_admin'),
+              role: 'super_admin',
+              roleTitle: ROLE_META.super_admin.label,
+              isAdmin: true,
+              level: ROLE_META.super_admin.level,
               isPremium: false,
-              isActive: isBootstrapAdmin,
-              isApproved: isBootstrapAdmin,
-              approvalStatus: isBootstrapAdmin ? 'approved' : 'pending',
-              onboardingCompleted: isBootstrapAdmin,
+              isActive: true,
+              isApproved: true,
+              approvalStatus: 'approved',
+              onboardingCompleted: true,
               createdAt: serverTimestamp(),
               updatedAt: serverTimestamp(),
             };
@@ -137,9 +157,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               await setDoc(userRef, newProfile);
             } catch (err) {
               setAuthError(
-                err instanceof Error
-                  ? err.message
-                  : 'Unable to create your user profile in Firestore. Check Firestore security rules.',
+                userErrorMessage(err, 'Unable to create your profile. Please try again or contact your mission administrator.'),
               );
               setLoading(false);
             }
@@ -163,7 +181,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           console.warn('Firestore user profile read failed:', err);
           setProfile(null);
           setAuthError(
-            err instanceof Error ? err.message : 'Permission denied reading user profile from Firestore.',
+            userErrorMessage(err, 'Unable to load your profile. Check your connection or contact your mission administrator.'),
           );
           setLoading(false);
         },
@@ -177,33 +195,47 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const signInWithGoogle = async () => {
+    dismissErrors();
     setAuthError(null);
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (error) {
       const msg =
-        error instanceof Error ? error.message : 'Google Sign-In failed.';
+        userErrorMessage(error, 'Unable to sign in with Google. Please try again.');
       setAuthError(msg);
       throw error;
     }
   };
 
   const signInWithEmail = async (email: string, password: string) => {
+    dismissErrors();
     setAuthError(null);
     try {
       await signInWithEmailAndPassword(auth, email.trim(), password);
     } catch (error) {
       const msg =
-        error instanceof Error ? error.message : 'Email Sign-In failed.';
+        userErrorMessage(error, 'Unable to sign in. Please try again.');
       setAuthError(msg);
       throw error;
     }
   };
 
+  // Intentionally does not touch authError/dismissErrors: the caller decides how to
+  // present success/failure, since a reset request should never reveal account existence.
+  const resetPassword = async (email: string) => {
+    await sendPasswordResetEmail(auth, email.trim());
+  };
+
   const signOut = async () => {
-    await firebaseSignOut(auth);
-    setProfile(null);
-    setAuthError(null);
+    try {
+      await firebaseSignOut(auth);
+      setProfile(null);
+      setAuthError(null);
+      dismissErrors();
+    } catch (error) {
+      console.error('Sign-out failed:', error);
+      notify(userErrorMessage(error, 'Unable to sign out. Please try again.'), 'error');
+    }
   };
 
   const updateOwnProfile = async (updates: Partial<UserProfile>) => {
@@ -281,6 +313,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         connectionOk,
         signInWithGoogle,
         signInWithEmail,
+        resetPassword,
         signOut,
         updateOwnProfile,
         bypassOnboarding,

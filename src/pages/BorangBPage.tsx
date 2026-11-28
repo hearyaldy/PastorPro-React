@@ -3,7 +3,7 @@ import { useHierarchyLabels } from '../hooks/useHierarchyLabels';
 import type { MissionReportContext } from '../components/MissionReportingDashboard';
 import { useEffect, useRef, useState } from 'react';
 import { collection, getDocsFromServer, onSnapshot, query, where } from 'firebase/firestore';
-import { Eye, Save } from 'lucide-react';
+import { BookOpen, CheckCircle2, Eye, Save } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { auth, db, OperationType, reportListenerError } from '../lib/firebase';
 import firebaseConfig from '../../firebase-applet-config.json';
@@ -114,7 +114,9 @@ export function BorangBPage({ initialContext }: { initialContext?: MissionReport
     } catch (err) {
       const isConflict = err instanceof ReportConflictError;
       setConflict(isConflict);
-      setError(isConflict ? err.message : 'Could not save the report. Your entries are kept. Check your connection and access, then select Save Draft to retry.');
+      const message = isConflict ? err.message : 'Could not save the report. Your entries are kept. Check your connection and access, then select Save Draft to retry.';
+      setError(message);
+      notify(message, 'error');
       reportListenerError(err, OperationType.WRITE, `borang_b_reports/${reportId}`);
       return false;
     } finally { savingRef.current = false; setSaving(false); }
@@ -149,37 +151,30 @@ export function BorangBPage({ initialContext }: { initialContext?: MissionReport
   const years = Array.from(new Set([now.getFullYear() - 1, now.getFullYear(), now.getFullYear() + 1, ...history.map(item => item.year)])).sort((a, b) => b - a);
 
   return <div className="department-forms borang-b-forms"><div className="df-form-column">
-    <header className="df-card df-title"><p className="df-eyebrow">Monthly reporting</p><h2>Borang B Monthly Report</h2><p>Record your monthly ministry statistics, then review your answers before submitting.</p><p className="df-context">{missionName || 'Mission'} · {profile?.displayName} · {labels.district(profile?.districtId, profile?.districtName)}</p>
-    <div className="flex flex-wrap items-center justify-between gap-3 no-print">
-      <div className="flex flex-wrap items-center gap-3">
-        <select aria-label="Report month" disabled={saving} value={month} onChange={event => void changePeriod(year, Number(event.target.value))} className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2 text-sm">
-          {MONTHS.map((label, index) => <option key={label} value={index + 1}>{label}</option>)}
-        </select>
-        <select aria-label="Report year" disabled={saving} value={year} onChange={event => void changePeriod(Number(event.target.value), month)} className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2 text-sm">
-          {years.map(value => <option key={value}>{value}</option>)}
-        </select>
-        <span role="status" aria-live="polite" className="text-xs text-[var(--text-secondary)]">{status.toUpperCase()} · {error ? 'Save needs attention' : saving ? 'Saving…' : dirty ? 'Unsaved changes' : ready ? 'Up to date' : 'Loading…'}</span>
+    <header className="df-card bb-page-header">
+      <div className="bb-heading-row"><div className="bb-heading-icon"><BookOpen size={25} /></div><div><p className="df-eyebrow">YOUR MONTHLY MINISTRY RECORD</p><h2>Borang B Monthly Report</h2></div><span className={`bb-report-status ${status === 'submitted' ? 'bb-status-submitted' : ''}`}><CheckCircle2 size={15} />{status === 'submitted' ? 'Submitted' : 'Draft report'}</span></div>
+      <p className="bb-page-description">Bring your month’s ministry into one clear record. Track membership, celebrate milestones and share the work happening in your churches.</p>
+      <div className="bb-report-identity"><div><span>Prepared by</span><strong>{profile?.displayName || 'Loading…'}</strong></div><div><span>Mission</span><strong>{missionName}</strong></div><div><span>District</span><strong>{labels.district(profile?.districtId, profile?.districtName)}</strong></div></div>
+      <div className="bb-report-toolbar no-print"><div className="bb-report-period"><label>Reporting month<select aria-label="Report month" disabled={saving} value={month} onChange={event => void changePeriod(year, Number(event.target.value))}>{MONTHS.map((label, index) => <option key={label} value={index + 1}>{label}</option>)}</select></label><label>Year<select aria-label="Report year" disabled={saving} value={year} onChange={event => void changePeriod(Number(event.target.value), month)}>{years.map(value => <option key={value}>{value}</option>)}</select></label></div>
+        <div className="bb-toolbar-actions"><button disabled={!ready || saving} onClick={() => { const document = borangBDocument(labels.withNames(buildCurrent()), missionName); if (dirty) document.metadata?.push(['Save status', 'Unsaved changes']); setPreview(document); }} className="df-secondary"><Eye size={17} />Preview / Print</button><button disabled={!ready || saving || conflict} onClick={() => void persist(status, true)} className="df-primary"><Save size={17} />Save Draft / Changes</button></div>
       </div>
-      <div className="flex flex-wrap gap-2 text-xs">
-        <button disabled={!ready || saving} onClick={() => { const document = borangBDocument(labels.withNames(buildCurrent()), missionName); if (dirty) document.metadata?.push(['Save status', 'Unsaved changes']); setPreview(document); }} className="inline-flex items-center gap-2 border border-[var(--border-hairline)] rounded-lg px-3 py-2 disabled:opacity-50"><Eye size={15} />Preview / Print</button>
-        <button disabled={!ready || saving || conflict} onClick={() => void persist(status, true)} className="inline-flex items-center gap-2 border border-[var(--border-hairline)] rounded-lg px-3 py-2 disabled:opacity-50"><Save size={15} />Save Draft / Changes</button>
-      </div>
-    </div>
+      <div className="bb-save-note" role="status" aria-live="polite"><span className={error || conflict ? 'bb-attention-dot' : 'bb-save-dot'} /><span>{error ? 'Save needs attention — your entries are kept.' : saving ? 'Saving your report…' : dirty ? 'You have unsaved changes.' : ready ? 'Your current entries are up to date.' : 'Loading your report…'}</span><span className="bb-save-help">7 statistics sections · Optional notes · Final review</span></div>
     </header>
     {error && <div role="alert" className="p-4 rounded-xl border border-amber-300 bg-amber-50 text-amber-950 text-sm">{error}{conflict && <button onClick={() => void reload()} className="ml-3 underline font-semibold">Reload Report</button>}</div>}
     {ambiguous && <div role="alert" className="p-4 rounded-xl border border-amber-300 text-sm">There are {matching.length} reports for this month. Choose an existing record in the history below. A new duplicate will not be created.</div>}
-    <details className="df-card bb-overview"><summary>Report overview · {MONTHS[month - 1]} {year}</summary><StatisticsCards items={[
+    <section className="bb-month-snapshot" aria-label="Current report overview"><div className="bb-snapshot-heading"><div><h3>Your month at a glance</h3><p>Live totals from your {MONTHS[month - 1]} {year} entries.</p></div><span>Updates as you type</span></div><StatisticsCards items={[
       { label: 'Members at End', value: form.membersEnd, icon: 'people', color: 'blue' },
       { label: 'Baptisms', value: form.baptisms, icon: 'people', color: 'teal' },
       { label: 'Total Visitations', value: form.homeVisitations + form.hospitalVisitations + form.prisonVisitations, icon: 'distance', color: 'green' },
       { label: 'Tithes & Offerings', value: formatCurrencyRM(form.tithe + form.offerings), icon: 'money', color: 'purple' },
-    ]} /></details>
+    ]} /></section>
     <BorangBFormView key={key} value={form} onChange={update} disabled={!ready || saving || conflict} saving={saving} status={status} errorMessage={error} onReload={conflict ? () => void reload() : undefined} onSave={() => void persist(status, true)} onSubmit={() => void persist('submitted', true)} />
-    <section className="border border-[var(--border-hairline)] rounded-xl bg-[var(--bg-surface)] overflow-hidden">
-      <h3 className="px-5 py-4 border-b border-[var(--border-hairline)] text-sm font-semibold">Your Borang B History</h3>
-      <div className="overflow-x-auto"><table className="w-full text-sm text-left"><thead><tr className="text-xs text-[var(--text-muted)]">{['Period', 'Status', 'Members', 'Bible Studies', 'Baptisms', ''].map(label => <th key={label} className="p-3">{label}</th>)}</tr></thead>
-        <tbody>{history.map(item => <tr key={item.id} className="border-t border-[var(--border-hairline)]"><td className="p-3">{MONTHS[item.month - 1]} {item.year}</td><td className="p-3 capitalize">{item.status}</td><td className="p-3">{item.membersEnd}</td><td className="p-3">{item.bibleStudies}</td><td className="p-3">{item.baptisms}</td><td className="p-3"><button disabled={saving} onClick={() => void changePeriod(item.year, item.month, item.id)} className="text-[var(--accent-primary)] font-medium">Open Record</button></td></tr>)}</tbody>
-      </table></div>
+    <section className="bb-history border border-[var(--border-hairline)] rounded-xl bg-[var(--bg-surface)] overflow-hidden">
+      <div className="bb-history-heading"><h3>Your Borang B History</h3><p>Revisit a previous month or continue a saved draft. Opening a report keeps its original record.</p></div>
+      {history.length > 0 && <div className="bb-history-table overflow-x-auto"><table className="w-full text-sm text-left"><thead><tr className="text-xs text-[var(--text-muted)]">{['Period', 'Status', 'Members', 'Bible Studies', 'Baptisms', ''].map(label => <th key={label} scope="col" className="p-3">{label || <span className="sr-only">Actions</span>}</th>)}</tr></thead>
+        <tbody>{history.map(item => <tr key={item.id} className="border-t border-[var(--border-hairline)]"><td className="p-3">{MONTHS[item.month - 1]} {item.year}</td><td className="p-3 capitalize">{item.status}</td><td className="p-3">{item.membersEnd}</td><td className="p-3">{item.bibleStudies}</td><td className="p-3">{item.baptisms}</td><td className="p-3"><button disabled={saving} onClick={() => void changePeriod(item.year, item.month, item.id)} className="df-secondary">Open Record</button></td></tr>)}</tbody>
+      </table></div>}
+      <div className="bb-history-list">{history.map(item => <article key={item.id} className="bb-history-record"><div><h4>{MONTHS[item.month - 1]} {item.year}</h4><span className="capitalize">{item.status}</span></div><dl><div><dt>Members</dt><dd>{item.membersEnd}</dd></div><div><dt>Bible studies</dt><dd>{item.bibleStudies}</dd></div><div><dt>Baptisms</dt><dd>{item.baptisms}</dd></div></dl><button className="df-secondary" disabled={saving} onClick={() => void changePeriod(item.year, item.month, item.id)}>Open Record</button></article>)}</div>
       {!history.length && <p className="p-5 text-sm text-[var(--text-muted)]">No saved reports yet. Enter this month's statistics and save a draft.</p>}
     </section>
     {preview && <ReportPreview report={preview} onClose={() => setPreview(null)} />}

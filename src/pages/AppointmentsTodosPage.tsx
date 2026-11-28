@@ -12,7 +12,7 @@ import {
 } from 'firebase/firestore';
 import { Check, Plus, Trash2 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
-import { db, handleFirestoreError, OperationType, reportListenerError } from '../lib/firebase';
+import { db, reportOperationError, OperationType, reportListenerError } from '../lib/firebase';
 import { useToast } from '../components/Toast';
 import type { Appointment, TodoItem } from '../types';
 
@@ -104,7 +104,7 @@ export function AppointmentsTodosPage() {
       setApptNotes('');
       notify('Appointment scheduled.', 'success');
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, 'appointments');
+      return reportOperationError(err, OperationType.CREATE, 'appointments');
     }
   };
 
@@ -119,7 +119,7 @@ export function AppointmentsTodosPage() {
       });
       notify(`Appointment marked ${status}.`, 'info');
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `appointments/${id}`);
+      return reportOperationError(err, OperationType.UPDATE, `appointments/${id}`);
     }
   };
 
@@ -127,7 +127,7 @@ export function AppointmentsTodosPage() {
     try {
       await deleteDoc(doc(db, 'appointments', id));
     } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `appointments/${id}`);
+      return reportOperationError(err, OperationType.DELETE, `appointments/${id}`);
     }
   };
 
@@ -148,7 +148,7 @@ export function AppointmentsTodosPage() {
       setTodoDueDate('');
       notify('To-do added.', 'success');
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, 'todos');
+      return reportOperationError(err, OperationType.CREATE, 'todos');
     }
   };
 
@@ -159,7 +159,7 @@ export function AppointmentsTodosPage() {
         updatedAt: serverTimestamp(),
       });
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `todos/${todo.id}`);
+      return reportOperationError(err, OperationType.UPDATE, `todos/${todo.id}`);
     }
   };
 
@@ -167,7 +167,7 @@ export function AppointmentsTodosPage() {
     try {
       await deleteDoc(doc(db, 'todos', id));
     } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `todos/${id}`);
+      return reportOperationError(err, OperationType.DELETE, `todos/${id}`);
     }
   };
 
@@ -176,9 +176,9 @@ export function AppointmentsTodosPage() {
   );
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+    <div className="grid grid-cols-1 xl:grid-cols-12 gap-8">
       {/* Left: Pastoral Appointments */}
-      <section className="lg:col-span-7 space-y-5">
+      <section className="xl:col-span-7 min-w-0 space-y-5">
         <div className="border border-[var(--border-hairline)] rounded-xl bg-[var(--bg-surface)] p-5 space-y-4">
           <h2 className="text-base font-display font-semibold">
             Schedule Pastoral Appointment
@@ -192,7 +192,7 @@ export function AppointmentsTodosPage() {
                 maxLength={160}
                 value={apptTitle}
                 onChange={(e) => setApptTitle(e.target.value)}
-                className="px-3 py-2 text-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
+                className="min-w-0 max-w-full px-3 py-2 text-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
               />
               <input
                 type="text"
@@ -201,7 +201,7 @@ export function AppointmentsTodosPage() {
                 maxLength={120}
                 value={contactName}
                 onChange={(e) => setContactName(e.target.value)}
-                className="px-3 py-2 text-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
+                className="min-w-0 max-w-full px-3 py-2 text-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
               />
               <input
                 type="tel"
@@ -209,14 +209,14 @@ export function AppointmentsTodosPage() {
                 maxLength={40}
                 value={contactPhone}
                 onChange={(e) => setContactPhone(e.target.value)}
-                className="px-3 py-2 text-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
+                className="min-w-0 max-w-full px-3 py-2 text-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
               />
               <input
                 type="datetime-local"
                 required
                 value={dateTime}
                 onChange={(e) => setDateTime(e.target.value)}
-                className="px-3 py-2 text-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] font-mono-tabular"
+                className="min-w-0 max-w-full px-3 py-2 text-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] font-mono-tabular"
               />
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -226,7 +226,7 @@ export function AppointmentsTodosPage() {
                 maxLength={160}
                 value={apptLocation}
                 onChange={(e) => setApptLocation(e.target.value)}
-                className="px-3 py-2 text-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
+                className="min-w-0 max-w-full px-3 py-2 text-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
               />
               <input
                 type="text"
@@ -234,7 +234,7 @@ export function AppointmentsTodosPage() {
                 maxLength={1500}
                 value={apptNotes}
                 onChange={(e) => setApptNotes(e.target.value)}
-                className="px-3 py-2 text-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
+                className="min-w-0 max-w-full px-3 py-2 text-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
               />
             </div>
             <div className="flex justify-end">
@@ -324,7 +324,7 @@ export function AppointmentsTodosPage() {
       </section>
 
       {/* Right: Personal To-Do Tracker */}
-      <section className="lg:col-span-5 space-y-5">
+      <section className="xl:col-span-5 min-w-0 space-y-5">
         <div className="border border-[var(--border-hairline)] rounded-xl bg-[var(--bg-surface)] p-5 space-y-4">
           <h2 className="text-base font-display font-semibold">Pastoral To-Do List</h2>
           <form onSubmit={handleAddTodo} className="space-y-3">

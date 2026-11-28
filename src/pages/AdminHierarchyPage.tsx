@@ -6,12 +6,13 @@ import {
   deleteDoc,
   doc,
   serverTimestamp,
+  setDoc,
   updateDoc,
 } from 'firebase/firestore';
 import { Plus, Sparkles, Trash2 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useMission } from '../contexts/MissionContext';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { db, reportOperationError, OperationType } from '../lib/firebase';
 import { bootstrapSabahMissionBaseline } from '../lib/seedData';
 import { useToast } from '../components/Toast';
 
@@ -73,7 +74,7 @@ export function AdminHierarchyPage() {
       setMissionHq('');
       notify('Mission created.', 'success');
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, 'missions');
+      return reportOperationError(err, OperationType.CREATE, 'missions');
     }
   };
 
@@ -93,7 +94,7 @@ export function AdminHierarchyPage() {
       setRegionName('');
       notify('Region added.', 'success');
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, 'regions');
+      return reportOperationError(err, OperationType.CREATE, 'regions');
     }
   };
 
@@ -116,16 +117,19 @@ export function AdminHierarchyPage() {
       setDistrictPastorName('');
       notify('District added.', 'success');
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, 'districts');
+      return reportOperationError(err, OperationType.CREATE, 'districts');
     }
   };
 
   const handleAddChurch = async (e: React.FormEvent) => {
     e.preventDefault();
     const dist = districts.find((d) => d.id === (churchDistrictId || districts[0]?.id));
-    if (!churchName.trim() || !dist) return;
+    if (!profile || !churchName.trim() || !dist) return;
     try {
-      const ref = await addDoc(collection(db, 'churches'), {
+      const ref = doc(collection(db, 'churches'));
+      await setDoc(ref, {
+        id: ref.id, userId: profile.uid, churchName: churchName.trim().slice(0, 160),
+        elderName: '', elderEmail: '', elderPhone: '', status: 'organizedChurch',
         missionId: dist.missionId,
         regionId: dist.regionId,
         districtId: dist.id,
@@ -141,7 +145,7 @@ export function AdminHierarchyPage() {
       setChurchCode('');
       notify('Church added to directory.', 'success');
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, 'churches');
+      return reportOperationError(err, OperationType.CREATE, 'churches');
     }
   };
 
@@ -153,7 +157,7 @@ export function AdminHierarchyPage() {
       });
       notify('District pastor updated.', 'success');
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `districts/${id}`);
+      return reportOperationError(err, OperationType.UPDATE, `districts/${id}`);
     }
   };
 
@@ -163,7 +167,7 @@ export function AdminHierarchyPage() {
       await logAdminActivity(`DELETE_${col.toUpperCase()}`, col, `Deleted ${label}`, id);
       notify(`${label} removed.`, 'info');
     } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `${col}/${id}`);
+      return reportOperationError(err, OperationType.DELETE, `${col}/${id}`);
     }
   };
 
@@ -254,7 +258,7 @@ export function AdminHierarchyPage() {
             </form>
           )}
 
-          <div className="border border-[var(--border-hairline)] rounded-xl bg-[var(--bg-surface)] overflow-hidden">
+          <div className="overflow-x-auto border border-[var(--border-hairline)] rounded-xl bg-[var(--bg-surface)]">
             <table className="w-full text-left border-collapse text-sm">
               <thead>
                 <tr className="border-b border-[var(--border-hairline)] text-xs text-[var(--text-muted)]">
@@ -324,7 +328,7 @@ export function AdminHierarchyPage() {
             </button>
           </form>
 
-          <div className="border border-[var(--border-hairline)] rounded-xl bg-[var(--bg-surface)] overflow-hidden">
+          <div className="overflow-x-auto border border-[var(--border-hairline)] rounded-xl bg-[var(--bg-surface)]">
             <table className="w-full text-left border-collapse text-sm">
               <thead>
                 <tr className="border-b border-[var(--border-hairline)] text-xs text-[var(--text-muted)]">
@@ -412,7 +416,7 @@ export function AdminHierarchyPage() {
             </button>
           </form>
 
-          <div className="border border-[var(--border-hairline)] rounded-xl bg-[var(--bg-surface)] overflow-hidden">
+          <div className="overflow-x-auto border border-[var(--border-hairline)] rounded-xl bg-[var(--bg-surface)]">
             <table className="w-full text-left border-collapse text-sm">
               <thead>
                 <tr className="border-b border-[var(--border-hairline)] text-xs text-[var(--text-muted)]">

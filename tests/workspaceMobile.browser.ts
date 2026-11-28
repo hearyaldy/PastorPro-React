@@ -1,0 +1,296 @@
+import assert from 'node:assert/strict';
+import { before, after, test } from 'node:test';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { writeFile } from 'node:fs/promises';
+import { chromium, type Page } from 'playwright-core';
+import { emptyBorangB } from '../src/lib/borangB';
+import { defaultDepartmentTemplates } from '../src/lib/departmentReports';
+
+const project = 'demo-pastorpro-sync';
+const origin = 'http://127.0.0.1:3002';
+let server: ChildProcess;
+const value = (v: unknown): unknown => v === null ? { nullValue: null } : Array.isArray(v) ? { arrayValue: { values: v.map(value) } } : typeof v === 'object' ? { mapValue: { fields: Object.fromEntries(Object.entries(v as object).map(([k, v]) => [k, value(v)])) } } : typeof v === 'boolean' ? { booleanValue: v } : typeof v === 'number' ? Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v } : { stringValue: String(v) };
+async function seed(path: string, data: Record<string, unknown>) {
+  const response = await fetch(`http://127.0.0.1:8088/v1/projects/${project}/databases/(default)/documents/${path}`, { method: 'PATCH', headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: Object.fromEntries(Object.entries(data).map(([k, v]) => [k, value(v)])) }) });
+  assert.ok(response.ok, `Seed ${path}: ${await response.text()}`);
+}
+before(async () => {
+  assert.ok(process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_AUTH_EMULATOR_HOST, 'Run through the demo emulator command');
+  for (const role of ['super', 'pastor', 'union']) {
+    const created = await fetch(`http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-mobile-fixture-key`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: `${role}@mobile.example.com`, password: 'Demo-mobile-only-123', returnSecureToken: true }) });
+    const account = await created.json();
+    assert.ok(account.localId, JSON.stringify(account));
+    await fetch(`http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/projects/${project}/accounts:update`, { method: 'POST', headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' }, body: JSON.stringify({ localId: account.localId, emailVerified: true }) });
+    await seed(`users/${account.localId}`, { uid: account.localId, email: `${role}@mobile.example.com`, displayName: `${role} Mobile Tester`, userRole: role === 'super' ? 'superAdmin' : role === 'union' ? 'unionMAUM' : 'districtPastor', role: 'user', unionId: 'u', missionId: 'm', mission: 'm', districtId: 'd', district: 'd', regionId: 'r', churchId: 'c', isActive: true, isApproved: true, approvalStatus: 'approved', onboardingCompleted: true });
+    if (role === 'pastor') await seed('borang_b_reports/mobile-report', { ...emptyBorangB(), id: 'mobile-report', userId: account.localId, userName: 'pastor Mobile Tester', missionId: 'm', districtId: 'd', churchId: 'c', month: '2026-11-01T00:00:00.000', status: 'draft', membersEnd: 120, bibleStudies: 4, baptisms: 3, createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z' });
+  }
+  await seed('unions/u', { name: 'Sample Union', code: 'SU', isActive: true });
+  await seed('missions/m', { name: 'Sample Mission', code: 'SM', unionId: 'u', isActive: true });
+  await seed('regions/r', { name: 'Sample Region', missionId: 'm', isActive: true });
+  await seed('districts/d', { name: 'Sample District', missionId: 'm', regionId: 'r', isActive: true });
+  await seed('churches/c', { name: 'Sample Church', churchName: 'Sample Church', missionId: 'm', districtId: 'd', regionId: 'r', memberCount: 120, isActive: true });
+  await seed('departments/ministry', { name: 'Community Ministry', code: 'CM', missionId: 'm', isActive: true });
+  await seed('staff/person', { fullName: 'Sample Pastor', missionId: 'm', districtId: 'd', churchId: 'c', isActive: true });
+  for (const template of defaultDepartmentTemplates()) await seed(`department_report_templates/${template.id}`, { ...template, createdBy: 'fixture' });
+  server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', '3002', '--strictPort', '--bypass-lock'], { stdio: 'inherit' });
+  for (let i = 0; i < 60; i++) { try { if ((await fetch(origin)).ok) return; } catch {} await new Promise(resolve => setTimeout(resolve, 100)); }
+  throw new Error('Local mobile preview did not start');
+}, { timeout: 30000 });
+after(() => server?.kill());
+
+async function visit(page: Page, label: string) {
+  await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Workspace navigation' }).getByRole('button', { name: label, exact: true }).click({ timeout: 5000 });
+  await page.getByRole('button', { name: 'Open navigation', exact: true }).waitFor();
+  await page.waitForTimeout(180);
+}
+async function inspect(page: Page) {
+  return page.evaluate(() => {
+    const controls = [...document.querySelectorAll('button, select, summary, a[role="button"], a.inline-flex')].filter(e => { const r = e.getBoundingClientRect(); const css = getComputedStyle(e); return r.width > 0 && r.height > 0 && css.visibility !== 'hidden' && css.display !== 'none'; });
+    return { bodyWidth: document.body.scrollWidth, scrollers: [...document.querySelectorAll('.overflow-x-auto')].map(e=>({width:e.clientWidth,scrollWidth:e.scrollWidth,right:e.getBoundingClientRect().right})), layoutWidth: innerWidth, visualWidth: visualViewport?.width, overflowNodes: [...document.querySelectorAll('main *')].filter(e => e.getBoundingClientRect().right > (visualViewport?.width || innerWidth) + 1 && !e.closest('.overflow-x-auto')).slice(0, 12).map(e => ({tag:e.tagName,css:e.className,text:e.textContent?.trim().slice(0,70)})), overflow: document.documentElement.scrollWidth > (visualViewport?.width || innerWidth) + 1,
+      small: controls.filter(e => { const r = e.getBoundingClientRect(); return r.width < 43.5 || r.height < 43.5; }).map(e => ({ label: e.getAttribute('aria-label') || e.textContent?.trim().slice(0, 70), width: Math.round(e.getBoundingClientRect().width), height: Math.round(e.getBoundingClientRect().height) })),
+      clipped: controls.filter(e => { const r = e.getBoundingClientRect(); const scroller = e.closest('.overflow-x-auto'); return !scroller && (r.left < -1 || r.right > (visualViewport?.width || innerWidth) + 1); }).map(e => e.getAttribute('aria-label') || e.textContent?.trim().slice(0, 70)), count: controls.length };
+  });
+}
+
+test('mobile workspace buttons fit and remain usable across all navigation screens', { timeout: 120000 }, async () => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true });
+  const inventory: unknown[] = [];
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const errors: string[] = []; page.on('pageerror', e => errors.push(e.message));
+    await page.goto(`${origin}/tests/fixtures/workspace-mobile.html?role=super`);
+    await page.getByRole('button', { name: 'Open navigation', exact: true }).waitFor({ timeout: 20000 });
+    for (const width of [320, 390, 768]) {
+      await page.setViewportSize({ width, height: 844 });
+      for (const label of ['Overview', 'My Mission', 'My Ministry', 'Pastoral Activities', 'Borang B Monthly', 'All Borang B', 'Financial & FAM', 'Quarterly Depts', 'Events & Calendar', 'Appointments & To-Do', 'Departments', 'Mission Resources', 'Report Form Builder', 'Admin Console', 'Staff, Requests & Audit', 'My Profile', 'Settings']) {
+        console.log(`Checking ${width}px: ${label}`);
+        try { await visit(page, label); } catch (error) { await page.screenshot({ path: '/private/tmp/pastorpro-mobile-navigation-failure.png' }); throw error; }
+        inventory.push({ width, label, ...await inspect(page) });
+        if (label === 'Borang B Monthly' && width === 390) await page.screenshot({ path: '/private/tmp/pastorpro-borang-audit.png', fullPage: true });
+        const tabs: RegExp[] = label === 'My Ministry' ? [/^District Churches/, /^Ministry Workflows$/]
+          : label === 'All Borang B' ? [/^Submission Tracker$/]
+          : label === 'Quarterly Depts' ? [/^Responses/]
+          : label === 'Admin Console' ? [/^Unions \(/, /^Missions \(/, /^Regions \(/, /^Districts \(/, /^Churches \(/]
+          : label === 'Staff, Requests & Audit' ? [/^Staff Directory \(/, /^Location Requests \(/, /^Audit Log$/] : [];
+        for (const tab of tabs) {
+          await page.locator('main').getByRole('button', { name: tab }).click();
+          await page.waitForTimeout(80);
+          inventory.push({ width, label: `${label}: ${tab.source}`, ...await inspect(page) });
+        }
+        await writeFile('/private/tmp/pastorpro-mobile-controls.json', JSON.stringify({ inventory, errors }, null, 2));
+      }
+    }
+    await writeFile('/private/tmp/pastorpro-mobile-controls.json', JSON.stringify({ inventory, errors }, null, 2));
+    {
+      const failures = inventory.filter((entry: any) => entry.overflow || entry.small.length || entry.clipped.length);
+      assert.deepEqual(failures, [], 'Mobile control sizing/clipping failures');
+      assert.deepEqual(errors, []);
+    }
+  } finally { await browser.close(); }
+});
+
+test('mobile dialogs keep their actions reachable and close correctly', { timeout: 60000 }, async () => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true });
+    await page.goto(`${origin}/tests/fixtures/workspace-mobile.html?role=super`);
+    await page.getByRole('button', { name: 'Open navigation', exact: true }).waitFor();
+    for (const [route, action, title] of [
+      ['Pastoral Activities', 'Log Activity', 'Pastoral activity'],
+      ['My Ministry', 'Add Elder / Team Member', 'Ministry team member'],
+      ['Events & Calendar', 'Add Event', 'Calendar event'],
+      ['Departments', 'Add Department', 'Department details'],
+      ['Financial & FAM', 'New Financial Report', 'Financial report entry'],
+      ['My Profile', 'Request missing church or district', 'Profile details'],
+    ]) {
+      await visit(page, route);
+      await page.getByRole('button', { name: action, exact: true }).first().click();
+      const dialog = page.getByRole('dialog', { name: title, exact: true });
+      await dialog.waitFor();
+      const lastButton = dialog.getByRole('button').last();
+      await lastButton.scrollIntoViewIfNeeded();
+      const bounds = await lastButton.boundingBox();
+      assert.ok(bounds && bounds.y >= 0 && bounds.y + bounds.height <= 641, `${route}: bottom action is reachable`);
+      assert.deepEqual((await inspect(page)).small, [], `${route}: touch targets`);
+      assert.equal((await inspect(page)).overflow, false, `${route}: viewport overflow`);
+      if (route === 'Pastoral Activities') await page.screenshot({ path: '/private/tmp/pastorpro-activity-dialog-mobile.png' });
+      await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
+      assert.equal(await dialog.count(), 0);
+    }
+    await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
+    await page.keyboard.press('Escape');
+    assert.equal(await page.getByRole('dialog', { name: 'Workspace navigation' }).count(), 0);
+    assert.equal(await page.evaluate(() => document.body.style.overflow), '');
+  } finally { await browser.close(); }
+});
+
+test('Borang B mobile report edits persist and summary PDF actions work with demo data', { timeout: 60000 }, async () => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    // The app's conditional REST saves must also stay inside the demo emulator.
+    await page.route('https://firestore.googleapis.com/**', async route => {
+      const request = new URL(route.request().url());
+      assert.ok(request.pathname.startsWith(`/v1/projects/${project}/`), 'Only demo report writes are permitted');
+      const response = await route.fetch({ url: `http://127.0.0.1:8088${request.pathname}${request.search}` });
+      await route.fulfill({ response });
+    });
+    await page.goto(`${origin}/tests/fixtures/workspace-mobile.html?role=pastor`);
+    await visit(page, 'Borang B Monthly');
+    await page.getByLabel('Report month', { exact: true }).selectOption('11');
+    await page.getByLabel('Report year', { exact: true }).selectOption('2026');
+    await page.waitForFunction(() => !document.querySelector<HTMLInputElement>('#borang-b-membersEnd')?.disabled);
+    await page.getByLabel('Members at End', { exact: true }).fill('123');
+    await page.getByRole('button', { name: 'Save Draft / Changes', exact: true }).first().click();
+    for (let i = 0; i < 50; i++) {
+      const response = await fetch(`http://127.0.0.1:8088/v1/projects/${project}/databases/(default)/documents/borang_b_reports/mobile-report`, { headers: { Authorization: 'Bearer owner' } });
+      const report = await response.json();
+      if (report.fields?.membersEnd?.integerValue === '123') break;
+      if (i === 49) assert.fail(`Borang B save did not persist: ${await page.locator('body').innerText()}`);
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    await page.getByRole('button', { name: 'Preview / Print', exact: true }).click();
+    await page.getByRole('button', { name: 'Download PDF', exact: true }).waitFor({ state: 'visible' });
+    await page.waitForFunction(() => ![...document.querySelectorAll<HTMLButtonElement>('.report-preview button')].find(button => button.textContent?.includes('Download PDF'))?.disabled);
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download PDF', exact: true }).click();
+    assert.ok((await download).suggestedFilename().endsWith('.pdf'));
+    assert.deepEqual((await inspect(page)).small, [], 'PDF toolbar targets');
+    await page.getByRole('button', { name: 'Close report preview' }).click();
+    await page.evaluate(() => scrollTo(0, 0));
+    await page.screenshot({ path: '/private/tmp/pastorpro-borang-mobile-light.png', fullPage: true });
+    await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
+    await page.getByRole('button', { name: 'Switch to Dark Mode', exact: true }).click();
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(250); // Let the existing theme-color transition finish before capturing.
+    await page.screenshot({ path: '/private/tmp/pastorpro-borang-mobile-dark.png', fullPage: true });
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.screenshot({ path: '/private/tmp/pastorpro-borang-desktop.png', fullPage: true });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.reload();
+    await page.getByRole('button', { name: 'Open navigation', exact: true }).waitFor();
+    await visit(page, 'Borang B Monthly');
+    await page.waitForFunction(() => document.querySelector<HTMLInputElement>('#borang-b-membersEnd')?.value === '123');
+    assert.equal(await page.getByLabel('Members at End', { exact: true }).inputValue(), '123');
+  } finally { await browser.close(); }
+});
+
+test('mobile admin saves compatible licenses and staff profiles', { timeout: 60000 }, async () => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    await page.goto(`${origin}/tests/fixtures/workspace-mobile.html?role=super`);
+    await page.getByRole('button', { name: 'Open navigation', exact: true }).waitFor();
+    await visit(page, 'Admin Console');
+    await page.getByRole('button', { name: 'Open mission licenses & invoices', exact: true }).click();
+    await page.getByRole('button', { name: 'Manage license', exact: true }).click();
+    const license = page.getByRole('dialog', { name: 'Edit mission license', exact: true });
+    await license.getByLabel('Billing cycle', { exact: true }).selectOption('annual');
+    await license.getByLabel('Annual amount (RM)', { exact: true }).fill('2550');
+    await license.getByLabel('Billing contact email', { exact: true }).fill('billing@example.com');
+    assert.deepEqual((await inspect(page)).small, []);
+    await license.getByRole('button', { name: 'Save license', exact: true }).click();
+    await license.waitFor({ state: 'hidden' });
+    const response = await fetch(`http://127.0.0.1:8088/v1/projects/${project}/databases/(default)/documents/mission_licenses/m`, { headers: { Authorization: 'Bearer owner' } });
+    const saved = await response.json();
+    assert.equal(Number(saved.fields.monthlyAmount.integerValue || saved.fields.monthlyAmount.doubleValue), 2550);
+    assert.equal(saved.fields.billingCycle.stringValue, 'annual');
+    await page.getByRole('button', { name: 'Invoice / Print', exact: true }).click();
+    await page.getByRole('dialog').waitFor();
+    await page.getByRole('button', { name: /Close/ }).last().click();
+    await visit(page, 'Overview');
+    const licenseInformation = page.getByRole('region', { name: 'Mission license information', exact: true });
+    await licenseInformation.getByText('standard license · trial', { exact: true }).waitFor();
+    assert.match(await licenseInformation.innerText(), /Sample Mission/);
+    assert.match(await licenseInformation.innerText(), /standard license · trial/i);
+    assert.deepEqual((await inspect(page)).small, []);
+    await visit(page, 'Staff, Requests & Audit');
+    await page.getByRole('button', { name: /^Staff Directory \(/ }).click();
+    await page.getByRole('button', { name: 'Add staff member', exact: true }).click();
+    const staff = page.getByRole('dialog', { name: 'Staff profile editor', exact: true });
+    await staff.getByLabel('Staff name', { exact: true }).fill('Admin workflow pastor');
+    await staff.getByLabel('Staff phone', { exact: true }).fill('0123456789');
+    await staff.getByLabel('Staff district', { exact: true }).selectOption('d');
+    await staff.getByLabel('Staff notes', { exact: true }).fill('Cross-client contact details');
+    assert.deepEqual((await inspect(page)).small, []);
+    await staff.getByRole('button', { name: 'Save staff profile', exact: true }).click();
+    await staff.waitFor({ state: 'hidden' });
+    await page.getByText('Admin workflow pastor', { exact: true }).first().waitFor();
+  } finally { await browser.close(); }
+});
+
+test('invalid sign-in shows a friendly dismissible popup and permits retry without losing inputs', { timeout: 60000 }, async () => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 320, height: 700 }, isMobile: true, hasTouch: true });
+    const rejections: string[] = [];
+    page.on('pageerror', error => rejections.push(error.message));
+    await page.goto(`${origin}/tests/fixtures/workspace-mobile.html?role=guest`);
+    await page.getByLabel('Email address', { exact: true }).fill('super@mobile.example.com');
+    await page.getByLabel('Password', { exact: true }).fill('Wrong-password-123');
+    await page.getByRole('button', { name: 'Sign in with Email', exact: true }).click();
+    const popup = page.locator('.app-notifications').getByRole('alert');
+    await popup.waitFor();
+    assert.match(await popup.innerText(), /Check your email and password/);
+    assert.doesNotMatch(await page.locator('body').innerText(), /auth\/invalid|Firebase: Error|INVALID_LOGIN_CREDENTIALS/);
+    assert.equal(await page.getByLabel('Email address', { exact: true }).inputValue(), 'super@mobile.example.com');
+    assert.equal(await page.getByLabel('Password', { exact: true }).inputValue(), 'Wrong-password-123');
+    await page.waitForTimeout(4500);
+    assert.ok(await popup.isVisible(), 'An error remains readable until dismissed');
+    await popup.getByRole('button', { name: 'Dismiss notification' }).click();
+    await popup.waitFor({ state: 'hidden' });
+    await page.getByRole('button', { name: 'Sign in with Email', exact: true }).click();
+    await popup.waitFor();
+    assert.equal(await popup.count(), 1);
+    await page.getByLabel('Password', { exact: true }).fill('Demo-mobile-only-123');
+    await page.getByRole('button', { name: 'Sign in with Email', exact: true }).click();
+    await page.getByRole('button', { name: 'Open navigation', exact: true }).waitFor();
+    assert.equal(await page.locator('.app-notifications').getByRole('alert').count(), 0);
+    // A caught Firestore action failure uses the same popup and does not escape as a rejected handler.
+    await page.evaluate(async () => {
+      const modulePath = '/src/lib/firebase.ts';
+      const module = await import(modulePath);
+      module.reportOperationError({ code: 'permission-denied', message: 'raw service diagnostic' }, module.OperationType.WRITE, 'demo/test');
+    });
+    await popup.waitFor();
+    assert.match(await popup.innerText(), /do not have permission/);
+    assert.doesNotMatch(await popup.innerText(), /raw service diagnostic|permission-denied/);
+    assert.deepEqual((await inspect(page)).small, []);
+    assert.deepEqual(rejections, []);
+  } finally { await browser.close(); }
+});
+
+test('page headings and navigation fit across themes, viewport widths and sidebar styles', { timeout: 240000 }, async () => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true });
+  const results: unknown[] = [];
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 1000 } });
+    await page.goto(`${origin}/tests/fixtures/workspace-mobile.html?role=super`);
+    await page.getByRole('button', { name: 'Open navigation', exact: true }).waitFor();
+    const routes = ['Overview', 'My Mission', 'My Ministry', 'Pastoral Activities', 'Borang B Monthly', 'All Borang B', 'Financial & FAM', 'Quarterly Depts', 'Events & Calendar', 'Appointments & To-Do', 'Departments', 'Mission Resources', 'Report Form Builder', 'Admin Console', 'Staff, Requests & Audit', 'My Profile', 'Settings'];
+    for (const width of [320, 390, 768, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 1000 });
+      for (const theme of ['forest', 'navy', 'cobalt', 'burgundy', 'olive', 'dark']) {
+        if (width >= 1024) {
+          const collapse = page.getByRole('button', { name: 'Collapse side menu', exact: true });
+          const expand = page.getByRole('button', { name: 'Expand side menu', exact: true });
+          if (['navy', 'burgundy', 'dark'].includes(theme) && await collapse.count()) await collapse.click();
+          else if (['forest', 'cobalt', 'olive'].includes(theme) && await expand.count()) await expand.click();
+        }
+        await page.evaluate(theme => { document.documentElement.classList.toggle('dark', theme === 'dark'); document.documentElement.setAttribute('data-light-theme', theme === 'dark' ? 'forest' : theme); }, theme);
+        for (const route of routes) {
+          if (width < 1024) await visit(page, route);
+          else { await page.locator('aside').getByRole('button', { name: route, exact: true }).first().click(); await page.waitForTimeout(60); }
+          const result = await page.evaluate(() => {
+            const headings = [...document.querySelectorAll('.workspace-page-header h1, main h2, main h3')].filter(e => e.getBoundingClientRect().height > 0);
+            return { overflow: document.documentElement.scrollWidth > innerWidth + 1, headings: headings.map(e => { const r = e.getBoundingClientRect(); return { text: e.textContent, width: r.width, size: parseFloat(getComputedStyle(e).fontSize), clipped: e.scrollWidth > e.clientWidth + 1 || r.right > innerWidth + 1 || r.left < -1 }; }) };
+          });
+          results.push({ width, theme, route, ...result });
+        }
+      }
+    }
+    await writeFile('/private/tmp/pastorpro-heading-audit.json', JSON.stringify(results, null, 2));
+    assert.deepEqual(results.filter((r: any) => r.overflow || r.headings.some((h: any) => h.clipped || h.size < 12)), []);
+  } finally { await browser.close(); }
+});

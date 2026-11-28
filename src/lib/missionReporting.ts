@@ -21,8 +21,8 @@ export function missionEntities(mission: Mission, districts: District[], churche
 export function reportingAccess(profile: UserProfile, mission: Mission, districts: District[], churches: Church[]) {
   const active = profile.isActive && profile.approvalStatus !== 'pending' && profile.approvalStatus !== 'rejected';
   const isUnionMaum = profile.userRole === 'union_maum';
-  const sameMission = isUnionMaum || hasAlias(profile.missionId || profile.missionName, mission);
-  const leadership = active && (missionLeaders.has(profile.userRole) || isUnionMaum) && (sameMission || profile.userRole === 'super_admin' || isUnionMaum);
+  const sameMission = isUnionMaum ? !!profile.unionId && mission.unionId === profile.unionId : hasAlias(profile.missionId || profile.missionName, mission);
+  const leadership = active && (missionLeaders.has(profile.userRole) || isUnionMaum) && (sameMission || profile.userRole === 'super_admin');
   const assignedChurch = churches.find(item => item.id === profile.churchId)
     || churches.find(item => item.treasurerId === profile.uid);
   const assignedDistrict = districts.find(item => hasAlias(profile.districtId, item))
@@ -44,6 +44,10 @@ export function reportQuerySpecs(profile: UserProfile, scope: ReportingScope, di
   const access = reportingAccess(profile, scope.mission, districts, churches);
   const ownFinance = { field: 'submittedBy', value: profile.uid };
   const ownBorang = { field: 'userId', value: profile.uid };
+  if (profile.userRole === 'union_maum') {
+    const queries = access.leadership ? [{ field: 'missionId', value: scope.mission.id }] : [];
+    return { finance: queries, borang: queries };
+  }
   if (access.leadership) {
     const global = profile.userRole === 'super_admin' || profile.userRole === 'admin';
     const mission = global ? { field: 'missionId', operator: 'in' as const, value: aliases(scope.mission) }

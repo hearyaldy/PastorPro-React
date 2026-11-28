@@ -110,7 +110,7 @@ export function writeBorangB(report: BorangBReport, timestamp: string): Record<s
   };
 }
 
-function isoTimestamp(value: unknown): string | null {
+export function isoTimestamp(value: unknown): string | null {
   if (typeof value === 'string') return value;
   if (value && typeof value === 'object' && 'toDate' in value && typeof value.toDate === 'function') return value.toDate().toISOString();
   return null;

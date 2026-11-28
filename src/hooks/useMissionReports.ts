@@ -11,7 +11,7 @@ export interface ReportSource<T> { records: T[]; state: SourceState; cached: boo
 export function useMissionReports(profile: UserProfile, scope: ReportingScope, districts: District[], churches: Church[]) {
   const [refreshId, setRefreshId] = useState(0);
   const specs = reportQuerySpecs(profile, scope, districts, churches);
-  const key = JSON.stringify([profile.uid, profile.userRole, profile.isActive, profile.approvalStatus, scope.mission.id, specs, refreshId]);
+  const key = JSON.stringify([profile.uid, profile.userRole, profile.isActive, profile.approvalStatus, profile.unionId, scope.mission.id, specs, refreshId]);
   const [data, setData] = useState<{ key: string; finance: ReportSource<FinancialReport>; borang: ReportSource<BorangBReport> } | null>(null);
   useEffect(() => {
     let live = true;
@@ -28,6 +28,7 @@ export function useMissionReports(profile: UserProfile, scope: ReportingScope, d
         setData(previous => ({ ...(previous?.key === key ? previous : { key, finance: { records: [], state: 'loading', cached: false }, borang: { records: [], state: 'loading', cached: false } }),
           [field]: { records, state, cached: ready.some(slot => slot.cached) } }));
       };
+      if (!queries.length) publish();
       queries.forEach((spec, index) => {
         stops.push(onSnapshot(query(collection(db, name), where(spec.field, spec.operator || '==', spec.value)), { includeMetadataChanges: true }, snapshot => {
           slots[index] = { state: 'ready', records: snapshot.docs.map(item => read(item.id, item.data())).filter((item): item is T => item !== null), cached: snapshot.metadata.fromCache };

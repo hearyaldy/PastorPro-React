@@ -54,19 +54,34 @@ service cloud.firestore {
     }
 
     function isSuperAdmin() {
-      return isActiveUser() && hasRole(callerDoc(), ['super_admin', 'superAdmin', 'superadmin']);
+      return hasRole(callerDoc(), ['super_admin', 'superAdmin', 'superadmin']) && isActiveUser();
     }
 
     function isAdmin() {
-      return isActiveUser() && hasRole(callerDoc(), ['super_admin', 'superAdmin', 'superadmin', 'admin']);
+      return hasRole(callerDoc(), ['super_admin', 'superAdmin', 'superadmin', 'admin']) && isActiveUser();
+    }
+
+    function isUnionObserver() {
+      return userDocExists() && hasRole(callerDoc(), ['union_maum', 'unionMAUM', 'unionmaum']);
     }
 
     function isUnionMaum() {
-      return isActiveUser() && hasRole(callerDoc(), ['union_maum', 'unionMAUM', 'unionmaum']);
+      return hasRole(callerDoc(), ['union_maum', 'unionMAUM', 'unionmaum']) && isActiveUser();
+    }
+
+    // Union membership comes from the mission directory, never from report input.
+    function isUnionReaderFor(missionId) {
+      return isUnionMaum() && missionId is string && missionId.size() > 0 &&
+        callerDoc().get('unionId', '') != '' &&
+        get(/databases/$(database)/documents/missions/$(missionId)).data.get('unionId', '') == callerDoc().unionId;
+    }
+
+    function isActiveWriter() {
+      return !hasRole(callerDoc(), ['union_maum', 'unionMAUM', 'unionmaum']) && isActiveUser();
     }
 
     function isMissionAdmin() {
-      return isActiveUser() && hasRole(callerDoc(), ['super_admin', 'superAdmin', 'superadmin', 'admin', 'union_maum', 'unionMAUM', 'unionmaum', 'mission_admin', 'missionAdmin', 'missionPresident']);
+      return hasRole(callerDoc(), ['super_admin', 'superAdmin', 'superadmin', 'admin', 'mission_admin', 'missionAdmin', 'missionPresident']) && isActiveUser();
     }
 
     function callerMissionId() {
@@ -78,22 +93,21 @@ service cloud.firestore {
     }
 
     function isMissionAdminFor(missionId) {
-      return isAdmin() || isUnionMaum() || (
-        isActiveUser() && hasRole(callerDoc(), ['mission_admin', 'missionAdmin', 'missionPresident']) &&
+      return isAdmin() || (
+        hasRole(callerDoc(), ['mission_admin', 'missionAdmin', 'missionPresident']) && isActiveUser() &&
         missionId is string && missionId.size() > 0 && callerMissionId() == missionId
       );
     }
 
     function isMissionLeadershipFor(missionId) {
-      return isAdmin() || isUnionMaum() || (
-        isActiveUser() &&
-        hasRole(callerDoc(), ['mission_admin', 'missionAdmin', 'missionPresident', 'ministerial_secretary', 'ministerialSecretary', 'director', 'officer']) &&
+      return isAdmin() || isUnionReaderFor(missionId) || (
+        hasRole(callerDoc(), ['mission_admin', 'missionAdmin', 'missionPresident', 'ministerial_secretary', 'ministerialSecretary', 'director', 'officer']) && isActiveUser() &&
         missionId is string && missionId.size() > 0 && callerMissionId() == missionId
       );
     }
 
     function isDistrictPastorFor(districtId) {
-      return isActiveUser() && (
+      return isActiveWriter() && (
         (hasRole(callerDoc(), ['district_pastor', 'districtPastor']) && callerDistrictId() == districtId) ||
         (exists(/databases/$(database)/documents/districts/$(districtId)) &&
          get(/databases/$(database)/documents/districts/$(districtId)).data.get('districtPastorId', '') == request.auth.uid)
@@ -101,7 +115,7 @@ service cloud.firestore {
     }
 
     function isChurchTreasurerFor(churchId) {
-      return isActiveUser() && (
+      return isActiveWriter() && (
         (hasRole(callerDoc(), ['church_treasurer', 'churchTreasurer']) && callerDoc().get('churchId', '') == churchId) ||
         (exists(/databases/$(database)/documents/churches/$(churchId)) &&
          get(/databases/$(database)/documents/churches/$(churchId)).data.get('treasurerId', '') == request.auth.uid)
@@ -128,7 +142,7 @@ service cloud.firestore {
       let actorRole = callerDoc().get('userRole', 'user');
       let oldRole = oldData.get('userRole', 'user');
       let newRole = newData.get('userRole', 'user');
-      let globalRoles = ['super_admin', 'superAdmin', 'superadmin', 'admin'];
+      let globalRoles = ['super_admin', 'superAdmin', 'superadmin', 'admin', 'union_maum', 'unionMAUM', 'unionmaum'];
       let missionRoles = ['mission_admin', 'missionAdmin', 'missionPresident'];
       return (
         request.auth.uid == userId && (
@@ -257,7 +271,7 @@ service cloud.firestore {
 
     function isValidRegion(data) {
       return data.keys().hasAll(['missionId', 'name', 'isActive', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['missionId', 'name', 'code', 'isActive', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['missionId', 'name', 'code', 'isActive', 'createdAt', 'updatedAt', 'createdBy', 'originRequestId']) &&
         isValidId(data.missionId) &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
         validOptStr(data, 'code', 24) &&
@@ -268,7 +282,7 @@ service cloud.firestore {
 
     function isValidDistrict(data) {
       return data.keys().hasAll(['missionId', 'regionId', 'name', 'isActive', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['missionId', 'regionId', 'name', 'districtPastorId', 'districtPastorName', 'isActive', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['missionId', 'regionId', 'name', 'code', 'districtPastorId', 'districtPastorName', 'isActive', 'createdAt', 'updatedAt', 'createdBy', 'originRequestId']) &&
         isValidId(data.missionId) &&
         isValidId(data.regionId) &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
@@ -279,43 +293,44 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function churchKeys() {
+      return ['id', 'userId', 'missionId', 'regionId', 'districtId', 'name', 'churchName', 'churchCode', 'treasurerId', 'treasurerName', 'elderName', 'elderEmail', 'elderPhone', 'address', 'status', 'memberCount', 'isActive', 'createdAt', 'updatedAt', 'originRequestId'];
+    }
     function isValidChurch(data) {
       return data.keys().hasAll(['missionId', 'regionId', 'districtId', 'name', 'isActive', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['missionId', 'regionId', 'districtId', 'name', 'churchCode', 'treasurerId', 'treasurerName', 'memberCount', 'isActive', 'createdAt', 'updatedAt']) &&
-        isValidId(data.missionId) &&
-        isValidId(data.regionId) &&
-        isValidId(data.districtId) &&
-        data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
-        validOptStr(data, 'churchCode', 32) &&
-        validOptStr(data, 'treasurerId', 128) &&
-        validOptStr(data, 'treasurerName', 120) &&
-        validOptInt(data, 'memberCount', 0, 100000) &&
-        data.isActive is bool &&
-        data.createdAt is timestamp &&
-        data.updatedAt is timestamp;
+        isValidId(data.missionId) && isValidId(data.regionId) && isValidId(data.districtId) &&
+        data.name is string && data.name.size() > 0 && data.name.size() <= 160 &&
+        validOptStr(data, 'id', 128) && validOptStr(data, 'userId', 128) && validOptStr(data, 'churchCode', 32) &&
+        validOptStr(data, 'churchName', 160) && (!('churchName' in data) || data.churchName == data.name) &&
+        validOptStr(data, 'elderName', 160) && validOptStr(data, 'elderEmail', 200) && validOptStr(data, 'elderPhone', 40) &&
+        nullableOptStr(data, 'address', 1000) && (!('status' in data) || data.status in ['organizedChurch', 'company', 'group']) &&
+        validOptStr(data, 'treasurerId', 128) && validOptStr(data, 'treasurerName', 120) &&
+        validOptInt(data, 'memberCount', 0, 100000) && data.isActive is bool && data.createdAt is timestamp && data.updatedAt is timestamp;
     }
 
+    function staffKeys() {
+      return ['id', 'name', 'role', 'missionId', 'mission', 'regionId', 'region', 'districtId', 'district', 'fullName', 'position', 'email', 'phone', 'department', 'notes', 'photoUrl', 'createdBy', 'status', 'isActive', 'createdAt', 'updatedAt'];
+    }
     function isValidStaff(data) {
       return data.keys().hasAll(['missionId', 'fullName', 'position', 'status', 'isActive', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['missionId', 'mission', 'regionId', 'districtId', 'district', 'fullName', 'position', 'email', 'phone', 'status', 'isActive', 'createdAt', 'updatedAt']) &&
-        isValidId(data.missionId) &&
-        validOptStr(data, 'mission', 128) &&
-        validOptStr(data, 'regionId', 128) &&
-        validOptStr(data, 'districtId', 128) &&
-        validOptStr(data, 'district', 128) &&
-        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
-        data.position is string && data.position.size() >= 1 && data.position.size() <= 80 &&
-        validOptStr(data, 'email', 200) &&
-        validOptStr(data, 'phone', 40) &&
-        data.status in ['active', 'inactive', 'transferred'] &&
-        data.isActive is bool &&
-        data.createdAt is timestamp &&
-        data.updatedAt is timestamp;
+        isValidId(data.missionId) && validOptStr(data, 'mission', 128) && validOptStr(data, 'regionId', 128) &&
+        nullableOptStr(data, 'region', 128) && validOptStr(data, 'districtId', 128) && nullableOptStr(data, 'district', 128) &&
+        data.fullName is string && data.fullName.size() > 0 && data.fullName.size() <= 120 &&
+        data.position is string && data.position.size() > 0 && data.position.size() <= 80 &&
+        (!('name' in data) || data.name == data.fullName) && (!('role' in data) || data.role == data.position) &&
+        validOptStr(data, 'email', 200) && validOptStr(data, 'phone', 40) && nullableOptStr(data, 'department', 120) && nullableOptStr(data, 'notes', 2000) &&
+        data.status in ['active', 'inactive', 'transferred'] && data.isActive is bool && data.createdAt is timestamp && data.updatedAt is timestamp;
     }
 
+    function sameMissionReference(data, missionId) {
+      let old = userMission(data);
+      return old == missionId || (data.get('missionId', '') == '' &&
+        (old == '' || old == get(/databases/$(database)/documents/missions/$(missionId)).data.get('name', '') ||
+         old == get(/databases/$(database)/documents/missions/$(missionId)).data.get('code', '')));
+    }
     function isValidDepartment(data) {
       return data.keys().hasAll(['missionId', 'name', 'isActive', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['missionId', 'name', 'code', 'description', 'directorName', 'resourceUrl', 'secondaryUrl', 'isActive', 'createdAt', 'updatedAt']) &&
+        validOptStr(data, 'formUrl', 500) && validOptStr(data, 'icon', 64) && (!('color' in data) || data.color == null || (data.color is int && data.color >= 0 && data.color <= 4294967295)) &&
         isValidId(data.missionId) &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
         validOptStr(data, 'code', 32) &&
@@ -394,7 +409,7 @@ service cloud.firestore {
     }
 
     function isDistrictFinancialReader(data) {
-      return isAdmin() || isMissionAdmin() || (
+      return isAdmin() || (
         hasRole(callerDoc(), ['district_pastor', 'districtPastor']) && isValidId(callerDistrictId()) && (
           data.get('districtId', '') == callerDistrictId() ||
           (isValidId(data.get('churchId', '')) && get(/databases/$(database)/documents/churches/$(data.churchId)).data.districtId == callerDistrictId())
@@ -560,7 +575,7 @@ service cloud.firestore {
 
     function isValidGlobalEvent(data) {
       return data.keys().hasAll(['missionId', 'title', 'category', 'startDate', 'endDate', 'isActive', 'createdBy', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['missionId', 'title', 'category', 'startDate', 'endDate', 'location', 'description', 'isSpecialEvent', 'isActive', 'createdBy', 'createdAt', 'updatedAt']) &&
+        (!('dateTime' in data) || data.dateTime is timestamp) && nullableOptStr(data, 'department', 64) && nullableOptStr(data, 'notes', 2000) &&
         isValidId(data.missionId) &&
         data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
         data.category is string && data.category.size() >= 1 && data.category.size() <= 64 &&
@@ -577,7 +592,9 @@ service cloud.firestore {
 
     function isValidResource(data) {
       return data.keys().hasAll(['missionId', 'title', 'category', 'url', 'isActive', 'uploadedBy', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['missionId', 'title', 'category', 'description', 'url', 'fileType', 'isActive', 'uploadedBy', 'userId', 'createdAt', 'updatedAt']) &&
+        (!('name' in data) || data.name == data.title) && (!('fileUrl' in data) || data.fileUrl == data.url) &&
+        (!('uploadedAt' in data) || data.uploadedAt is timestamp) && validOptInt(data, 'fileSize', 0, 10000000000) &&
+        validOptStr(data, 'fileName', 300) && validOptStr(data, 'uploaderName', 120) && (!('tags' in data) || (data.tags is list && data.tags.size() <= 30)) &&
         isValidId(data.missionId) &&
         data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
         data.category is string && data.category.size() >= 1 && data.category.size() <= 64 &&
@@ -591,29 +608,22 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function requestUser(data) { return data.get('requestedBy', data.get('userId', '')); }
     function isValidLocationRequest(data) {
-      return data.keys().hasAll(['userId', 'userName', 'userEmail', 'churchName', 'status', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['userId', 'requestedBy', 'userName', 'userEmail', 'missionId', 'missionName', 'regionName', 'districtName', 'churchName', 'notes', 'status', 'reviewedBy', 'createdAt', 'updatedAt']) &&
-        isValidId(data.userId) &&
-        (!('requestedBy' in data) || data.requestedBy == data.userId) &&
-        data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 120 &&
-        data.userEmail is string && data.userEmail.size() >= 3 && data.userEmail.size() <= 200 &&
-        validOptStr(data, 'missionId', 'missionName', 120) &&
-        validOptStr(data, 'regionName', 120) &&
-        validOptStr(data, 'districtName', 120) &&
-        data.churchName is string && data.churchName.size() >= 1 && data.churchName.size() <= 160 &&
-        validOptStr(data, 'notes', 1000) &&
-        data.status in ['pending', 'approved', 'rejected'] &&
-        validOptStr(data, 'reviewedBy', 128) &&
-        data.createdAt is timestamp &&
-        data.updatedAt is timestamp;
+      return data.keys().hasAll(['status', 'createdAt']) && isValidId(requestUser(data)) &&
+        data.get('type', 'church') in ['region', 'district', 'church'] &&
+        data.get('name', data.get('churchName', '')) is string && data.get('name', data.get('churchName', '')).size() > 0 &&
+        data.get('name', data.get('churchName', '')).size() <= 160 && validOptStr(data, 'missionId', 128) &&
+        validOptStr(data, 'regionId', 128) && validOptStr(data, 'note', 1000) && validOptStr(data, 'notes', 1000) &&
+        data.status in ['pending', 'approved', 'rejected'] && data.createdAt is timestamp;
     }
 
     function isValidSetting(data) {
       return data.keys().hasAll(['key', 'updatedAt']) &&
-        data.keys().hasOnly(['key', 'allowedDomains', 'appVersion', 'maintenanceMode', 'updatedBy', 'updatedAt']) &&
+        data.keys().hasOnly(['key', 'allowedDomains', 'domains', 'appVersion', 'maintenanceMode', 'updatedBy', 'updatedAt']) &&
         data.key is string && data.key.size() >= 1 && data.key.size() <= 80 &&
         (!('allowedDomains' in data) || (data.allowedDomains is list && data.allowedDomains.size() <= 50 && (data.allowedDomains.size() == 0 || data.allowedDomains[0] is string))) &&
+        (!('domains' in data) || (data.domains is list && data.domains.size() <= 50)) &&
         validOptStr(data, 'appVersion', 32) &&
         validOptBool(data, 'maintenanceMode') &&
         validOptStr(data, 'updatedBy', 128) &&
@@ -644,7 +654,7 @@ service cloud.firestore {
 
     function isValidAdminActivity(data) {
       return data.keys().hasAll(['actorId', 'actorName', 'action', 'targetType', 'summary', 'createdAt']) &&
-        data.keys().hasOnly(['actorId', 'actorName', 'action', 'targetType', 'targetId', 'summary', 'missionId', 'createdAt']) &&
+        data.keys().hasOnly(['actorId', 'actorName', 'action', 'targetType', 'targetId', 'summary', 'missionId', 'createdAt', 'title', 'subtitle', 'type']) &&
         isValidId(data.actorId) &&
         data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 120 &&
         data.action is string && data.action.size() >= 1 && data.action.size() <= 120 &&
@@ -665,6 +675,7 @@ service cloud.firestore {
 
     // Users (PII Isolation + Strict Anti-Self-Elevation)
     match /users/{userId} {
+      allow read: if isUnionReaderFor(resource.data.get('missionId', resource.data.get('mission', '')));
       allow get: if isValidId(userId) && isSignedIn() && (request.auth.uid == userId || canManageUser(existing()));
       allow list: if isSignedIn() && (existing().get('uid', '') == request.auth.uid || canManageUser(existing()));
       allow create: if isValidId(userId) && isVerified() &&
@@ -687,6 +698,7 @@ service cloud.firestore {
           )
         );
       allow update: if isValidId(userId) && isVerified() &&
+        !hasRole(callerDoc(), ['union_maum', 'unionMAUM', 'unionmaum']) &&
         canUpdateUser(userId, existing(), incoming()) &&
         isValidUser(incoming()) &&
         incoming().get('uid', userId) == existing().get('uid', userId) &&
@@ -697,8 +709,8 @@ service cloud.firestore {
 
     // Unions
     match /unions/{unionId} {
-      allow get: if isValidId(unionId) && isSignedIn();
-      allow list: if isSignedIn() && existing().name is string;
+      allow get: if isValidId(unionId) && isSignedIn() && (!isUnionObserver() || (isUnionMaum() && unionId == callerDoc().get('unionId', '')));
+      allow list: if isSignedIn() && (!isUnionObserver() || (isUnionMaum() && unionId == callerDoc().get('unionId', '')));
       allow create: if isValidId(unionId) && isAdmin() && isValidUnion(incoming()) &&
         incoming().createdAt == request.time && incoming().updatedAt == request.time;
       allow update: if isValidId(unionId) && isAdmin() && isValidUnion(incoming()) &&
@@ -708,8 +720,9 @@ service cloud.firestore {
 
     // Missions & subcollections
     match /missions/{missionId} {
-      allow get: if isValidId(missionId) && isSignedIn();
-      allow list: if isSignedIn() && existing().name is string;
+      allow read: if isUnionMaum() && callerDoc().get('unionId', '') != '' && existing().get('unionId', '') == callerDoc().unionId;
+      allow get: if isValidId(missionId) && isSignedIn() && (!isUnionObserver() || (isUnionMaum() && existing().get('unionId', '') == callerDoc().get('unionId', '') && callerDoc().get('unionId', '') != ''));
+      allow list: if isSignedIn() && (!isUnionObserver() || (isUnionMaum() && existing().get('unionId', '') == callerDoc().get('unionId', '') && callerDoc().get('unionId', '') != ''));
       allow create: if isValidId(missionId) && isAdmin() && isValidMission(incoming()) &&
         (!('unionId' in incoming()) || incoming().unionId == '' || exists(/databases/$(database)/documents/unions/$(incoming().unionId))) &&
         incoming().createdAt == request.time && incoming().updatedAt == request.time;
@@ -719,14 +732,15 @@ service cloud.firestore {
       allow delete: if isValidId(missionId) && isSuperAdmin();
 
       match /departments/{departmentId} {
-        allow get: if isValidId(missionId) && isValidId(departmentId) && isSignedIn();
-        allow list: if isValidId(missionId) && isSignedIn() && existing().missionId == missionId;
+        allow read: if isUnionReaderFor(missionId);
+        allow get: if isValidId(missionId) && isValidId(departmentId) && isSignedIn() && (!isUnionObserver() || isUnionReaderFor(existing().get('missionId', '')));
+        allow list: if isValidId(missionId) && isSignedIn() && (!isUnionObserver() || isUnionReaderFor(missionId));
         allow create: if isValidId(missionId) && isValidId(departmentId) && isMissionAdminFor(missionId) &&
           isValidDepartment(incoming()) && incoming().missionId == missionId &&
           incoming().createdAt == request.time && incoming().updatedAt == request.time;
         allow update: if isValidId(missionId) && isValidId(departmentId) && isMissionAdminFor(missionId) &&
-          isValidDepartment(incoming()) && incoming().missionId == existing().missionId &&
-          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+          isValidDepartment(incoming()) && incoming().missionId == missionId && sameMissionReference(existing(), incoming().missionId) &&
+          (existing().get('createdAt', null) == null ? incoming().createdAt == request.time : incoming().createdAt == existing().createdAt) && incoming().updatedAt == request.time;
         allow delete: if isValidId(missionId) && isValidId(departmentId) && isAdmin();
       }
 
@@ -747,8 +761,9 @@ service cloud.firestore {
 
     // Regions
     match /regions/{regionId} {
-      allow get: if isValidId(regionId) && isSignedIn();
-      allow list: if isSignedIn() && existing().missionId is string;
+      allow read: if isUnionReaderFor(resource.data.get('missionId', resource.data.get('mission', '')));
+      allow get: if isValidId(regionId) && isSignedIn() && (!isUnionObserver() || isUnionReaderFor(existing().get('missionId', '')));
+      allow list: if isSignedIn() && (!isUnionObserver() || isUnionReaderFor(existing().get('missionId', '')));
       allow create: if isValidId(regionId) && isValidRegion(incoming()) && isMissionAdminFor(incoming().missionId) &&
         exists(/databases/$(database)/documents/missions/$(incoming().missionId)) &&
         incoming().createdAt == request.time && incoming().updatedAt == request.time;
@@ -760,8 +775,9 @@ service cloud.firestore {
 
     // Districts
     match /districts/{districtId} {
-      allow get: if isValidId(districtId) && isSignedIn();
-      allow list: if isSignedIn() && existing().missionId is string;
+      allow read: if isUnionReaderFor(resource.data.get('missionId', resource.data.get('mission', '')));
+      allow get: if isValidId(districtId) && isSignedIn() && (!isUnionObserver() || isUnionReaderFor(existing().get('missionId', '')));
+      allow list: if isSignedIn() && (!isUnionObserver() || isUnionReaderFor(existing().get('missionId', '')));
       allow create: if isValidId(districtId) && isValidDistrict(incoming()) && isMissionAdminFor(incoming().missionId) &&
         exists(/databases/$(database)/documents/regions/$(incoming().regionId)) &&
         incoming().createdAt == request.time && incoming().updatedAt == request.time;
@@ -773,68 +789,75 @@ service cloud.firestore {
 
     // Churches
     match /churches/{churchId} {
-      allow get: if isValidId(churchId) && isSignedIn();
-      allow list: if isSignedIn() && existing().districtId is string;
-      allow create: if isValidId(churchId) && isValidChurch(incoming()) && isMissionAdminFor(incoming().missionId) &&
-        exists(/databases/$(database)/documents/districts/$(incoming().districtId)) &&
+      allow read: if isUnionReaderFor(resource.data.get('missionId', resource.data.get('mission', '')));
+      allow get: if isValidId(churchId) && isSignedIn() && (!isUnionObserver() || isUnionReaderFor(existing().get('missionId', '')));
+      allow list: if isSignedIn() && (!isUnionObserver() || isUnionReaderFor(existing().get('missionId', '')));
+      allow create: if incoming().keys().hasOnly(churchKeys()) && isValidId(churchId) && isValidChurch(incoming()) && isMissionAdminFor(incoming().missionId) &&
+        get(/databases/$(database)/documents/districts/$(incoming().districtId)).data.missionId == incoming().missionId &&
+        get(/databases/$(database)/documents/districts/$(incoming().districtId)).data.regionId == incoming().regionId &&
         incoming().createdAt == request.time && incoming().updatedAt == request.time;
-      allow update: if isValidId(churchId) && isValidChurch(incoming()) && isMissionAdminFor(existing().missionId) &&
-        incoming().missionId == existing().missionId &&
-        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow update: if incoming().diff(existing()).affectedKeys().hasOnly(churchKeys()) && isValidId(churchId) && isValidChurch(incoming()) && isMissionAdminFor(userMission(existing())) &&
+        incoming().missionId == userMission(existing()) &&
+        get(/databases/$(database)/documents/districts/$(incoming().districtId)).data.missionId == incoming().missionId &&
+        get(/databases/$(database)/documents/districts/$(incoming().districtId)).data.regionId == incoming().regionId &&
+        (existing().get('createdAt', null) == null ? incoming().createdAt == request.time : incoming().createdAt == existing().createdAt) && incoming().updatedAt == request.time;
       allow delete: if isValidId(churchId) && isAdmin();
     }
 
     // Staff Directory
     match /staff/{staffId} {
-      allow get: if isValidId(staffId) && isSignedIn();
-      allow list: if isSignedIn() && existing().missionId is string;
-      allow create: if isValidId(staffId) && isValidStaff(incoming()) && isMissionAdminFor(incoming().missionId) &&
+      allow read: if isUnionReaderFor(resource.data.get('missionId', resource.data.get('mission', '')));
+      allow get: if isValidId(staffId) && isSignedIn() && (!isUnionObserver() || isUnionReaderFor(existing().get('missionId', '')));
+      allow list: if isSignedIn() && (!isUnionObserver() || isUnionReaderFor(existing().get('missionId', '')));
+      allow create: if incoming().keys().hasOnly(staffKeys()) && isValidId(staffId) && isValidStaff(incoming()) && isMissionAdminFor(incoming().missionId) &&
         incoming().createdAt == request.time && incoming().updatedAt == request.time;
-      allow update: if isValidId(staffId) && isValidStaff(incoming()) && isMissionAdminFor(existing().missionId) &&
-        incoming().missionId == existing().missionId &&
-        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow update: if incoming().diff(existing()).affectedKeys().hasOnly(staffKeys()) && isValidId(staffId) && isValidStaff(incoming()) && isMissionAdminFor(userMission(existing())) &&
+        incoming().missionId == userMission(existing()) &&
+        (existing().get('createdAt', null) == null ? incoming().createdAt == request.time : incoming().createdAt == existing().createdAt) && incoming().updatedAt == request.time;
       allow delete: if isValidId(staffId) && isAdmin();
     }
 
     // Departments Directory
     match /departments/{departmentId} {
-      allow get: if isValidId(departmentId) && isSignedIn();
-      allow list: if isSignedIn() && existing().missionId is string;
+      allow read: if isUnionReaderFor(existing().get('missionId', ''));
+      allow get: if isValidId(departmentId) && isSignedIn() && (!isUnionObserver() || isUnionReaderFor(existing().get('missionId', '')));
+      allow list: if isSignedIn() && (!isUnionObserver() || isUnionReaderFor(existing().get('missionId', '')));
       allow create: if isValidId(departmentId) && isValidDepartment(incoming()) && isEditorInMission(incoming().missionId) &&
         incoming().createdAt == request.time && incoming().updatedAt == request.time;
-      allow update: if isValidId(departmentId) && isValidDepartment(incoming()) && isEditorInMission(existing().missionId) &&
-        incoming().missionId == existing().missionId &&
-        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow update: if isValidId(departmentId) && isValidDepartment(incoming()) && (isAdmin() || isEditorInMission(userMission(existing()))) &&
+        sameMissionReference(existing(), incoming().missionId) &&
+        (existing().get('createdAt', null) == null ? incoming().createdAt == request.time : incoming().createdAt == existing().createdAt) && incoming().updatedAt == request.time;
       allow delete: if isValidId(departmentId) && isAdmin();
     }
 
     // Financial Reports (Church Treasurer + Mission Leadership)
     match /financial_reports/{reportId} {
-      allow read: if isActiveUser() && isDistrictFinancialReader(existing());
-      allow create: if isActiveUser() && isValidId(reportId) && validCanonicalFinancial(incoming(), reportId) &&
+      allow read: if isUnionReaderFor(resource.data.get('missionId', resource.data.get('mission', '')));
+      allow read: if !isUnionObserver() && isActiveUser() && isDistrictFinancialReader(existing());
+      allow create: if isActiveWriter() && isValidId(reportId) && validCanonicalFinancial(incoming(), reportId) &&
         incoming().keys().hasOnly(canonicalFinancialKeys()) && incoming().submittedBy == request.auth.uid &&
         incoming().createdAt == request.time && churchMatchesFinancial(incoming()) &&
         (isMissionAdminFor(incoming().missionId) || isDistrictPastorFor(incoming().districtId) || isChurchTreasurerFor(incoming().churchId));
-      allow update: if isActiveUser() && isValidId(reportId) && validCanonicalFinancial(incoming(), reportId) &&
+      allow update: if isActiveWriter() && isValidId(reportId) && validCanonicalFinancial(incoming(), reportId) &&
         incoming().diff(existing()).affectedKeys().hasOnly(canonicalFinancialKeys()) && existing().month is timestamp &&
         incoming().churchId == existing().churchId && incoming().missionId == existing().missionId &&
         incoming().districtId == existing().districtId && incoming().month == existing().month && incoming().year == existing().year &&
         incoming().createdAt == existing().createdAt && incoming().submittedBy == existing().submittedBy &&
         !(existing().status in ['approved', 'verified']) && churchMatchesFinancial(incoming()) &&
         (isMissionAdminFor(existing().missionId) || isDistrictPastorFor(existing().districtId) || isChurchTreasurerFor(existing().churchId));
-      allow get: if isValidId(reportId) && isActiveUser() && (
+      allow get: if !isUnionObserver() && isValidId(reportId) && isActiveUser() && (
         isAdmin() ||
         existing().submittedBy == request.auth.uid ||
         isChurchTreasurerFor(existing().churchId) ||
         isMissionLeadershipFor(existing().get('missionId', ''))
       );
-      allow list: if isActiveUser() && (
+      allow list: if !isUnionObserver() && isActiveUser() && (
         isAdmin() ||
         existing().submittedBy == request.auth.uid ||
         (hasRole(callerDoc(), ['church_treasurer', 'churchTreasurer']) && existing().churchId == callerDoc().get('churchId', '')) ||
         isMissionLeadershipFor(existing().get('missionId', ''))
       );
-      allow create: if isValidId(reportId) && isActiveUser() &&
+      allow create: if isValidId(reportId) && isActiveWriter() &&
         isValidFinancialReport(incoming()) &&
         incoming().submittedBy == request.auth.uid &&
         incoming().createdAt == request.time &&
@@ -843,7 +866,7 @@ service cloud.firestore {
           isMissionAdminFor(incoming().missionId) ||
           isChurchTreasurerFor(incoming().churchId)
         );
-      allow update: if isValidId(reportId) && isActiveUser() &&
+      allow update: if isValidId(reportId) && isActiveWriter() &&
         isValidFinancialReport(incoming()) &&
         incoming().churchId == existing().churchId &&
         incoming().missionId == existing().missionId &&
@@ -861,17 +884,18 @@ service cloud.firestore {
 
     // FAM Data (1:1 linked to Financial Report)
     match /fam_data/{famId} {
-      allow get: if isValidId(famId) && isActiveUser() && (
+      allow read: if isUnionReaderFor(resource.data.get('missionId', resource.data.get('mission', '')));
+      allow get: if !isUnionObserver() && isValidId(famId) && isActiveUser() && (
         existing().submittedBy == request.auth.uid ||
         isChurchTreasurerFor(existing().churchId) ||
         isMissionLeadershipFor(existing().get('missionId', ''))
       );
-      allow list: if isActiveUser() && (
+      allow list: if !isUnionObserver() && isActiveUser() && (
         existing().submittedBy == request.auth.uid ||
         (hasRole(callerDoc(), ['church_treasurer', 'churchTreasurer']) && existing().churchId == callerDoc().get('churchId', '')) ||
         isMissionLeadershipFor(existing().get('missionId', ''))
       );
-      allow create: if isValidId(famId) && isActiveUser() &&
+      allow create: if isValidId(famId) && isActiveWriter() &&
         isValidFamData(incoming()) &&
         incoming().submittedBy == request.auth.uid &&
         incoming().createdAt == request.time &&
@@ -879,7 +903,7 @@ service cloud.firestore {
           isMissionAdminFor(incoming().missionId) ||
           isChurchTreasurerFor(incoming().churchId)
         );
-      allow update: if isValidId(famId) && isActiveUser() &&
+      allow update: if isValidId(famId) && isActiveWriter() &&
         isValidFamData(incoming()) &&
         incoming().reportId == existing().reportId &&
         incoming().churchId == existing().churchId &&
@@ -926,11 +950,12 @@ service cloud.firestore {
 
     // Quarterly Department Reports (Deterministic ID: {churchId}_{year}_Q{quarter}_{department})
     match /quarterly_department_reports/{reportId} {
-      allow read: if isActiveUser() && isDistrictFinancialReader(existing());
-      allow create: if isActiveUser() && isValidId(reportId) && validDynamicDepartment(incoming(), reportId) &&
+      allow read: if isUnionReaderFor(resource.data.get('missionId', resource.data.get('mission', '')));
+      allow read: if !isUnionObserver() && isActiveUser() && isDistrictFinancialReader(existing());
+      allow create: if isActiveWriter() && isValidId(reportId) && validDynamicDepartment(incoming(), reportId) &&
         incoming().keys().hasOnly(dynamicDepartmentKeys()) && incoming().submittedBy == request.auth.uid &&
         churchMatchesFinancial(incoming()) && (isAdmin() || isDistrictPastorFor(incoming().districtId));
-      allow update: if isActiveUser() && isValidId(reportId) && validDynamicDepartment(incoming(), reportId) &&
+      allow update: if isActiveWriter() && isValidId(reportId) && validDynamicDepartment(incoming(), reportId) &&
         incoming().diff(existing()).affectedKeys().hasOnly(dynamicDepartmentKeys()) &&
         incoming().churchId == existing().churchId && incoming().missionId == existing().missionId && incoming().districtId == existing().districtId &&
         incoming().year == existing().year && incoming().quarter == existing().quarter &&
@@ -939,19 +964,19 @@ service cloud.firestore {
           (incoming().departmentKey == existing().get('department', '') || (incoming().departmentKey == 'kanak_kanak' && existing().get('department', '') == 'kanakKanak'))) || incoming().departmentKey == existing().get('departmentKey', '')) &&
         churchMatchesFinancial(incoming()) && (isAdmin() || isDistrictPastorFor(incoming().districtId));
 
-      allow get: if isValidId(reportId) && isActiveUser() && (
+      allow get: if !isUnionObserver() && isValidId(reportId) && isActiveUser() && (
         isAdmin() ||
         existing().submittedBy == request.auth.uid ||
         isDistrictPastorFor(existing().districtId) ||
         isMissionLeadershipFor(existing().get('missionId', ''))
       );
-      allow list: if isActiveUser() && (
+      allow list: if !isUnionObserver() && isActiveUser() && (
         isAdmin() ||
         existing().submittedBy == request.auth.uid ||
         (hasRole(callerDoc(), ['district_pastor', 'districtPastor']) && existing().districtId == callerDistrictId()) ||
         isMissionLeadershipFor(existing().get('missionId', ''))
       );
-      allow create: if isValidId(reportId) && isActiveUser() &&
+      allow create: if isValidId(reportId) && isActiveWriter() &&
         isValidQuarterlyReport(incoming()) &&
         incoming().submittedBy == request.auth.uid &&
         incoming().createdAt == request.time &&
@@ -960,7 +985,7 @@ service cloud.firestore {
           isMissionAdminFor(incoming().missionId) ||
           isDistrictPastorFor(incoming().districtId)
         );
-      allow update: if isValidId(reportId) && isActiveUser() &&
+      allow update: if isValidId(reportId) && isActiveWriter() &&
         isValidQuarterlyReport(incoming()) &&
         incoming().churchId == existing().churchId &&
         incoming().missionId == existing().missionId &&
@@ -979,170 +1004,211 @@ service cloud.firestore {
 
     // Borang B Monthly Pastoral Reports
     match /borang_b_reports/{reportId} {
-      allow read: if isActiveUser() && hasRole(callerDoc(), ['district_pastor', 'districtPastor']) && isValidId(callerDistrictId()) && existing().get('districtId', '') == callerDistrictId();
-      allow get: if isValidId(reportId) && isActiveUser() && (
+      allow read: if isUnionReaderFor(resource.data.get('missionId', resource.data.get('mission', '')));
+      allow read: if !isUnionObserver() && isActiveUser() && hasRole(callerDoc(), ['district_pastor', 'districtPastor']) && isValidId(callerDistrictId()) && existing().get('districtId', '') == callerDistrictId();
+      allow get: if !isUnionObserver() && isValidId(reportId) && isActiveUser() && (
         existing().userId == request.auth.uid ||
         isMissionLeadershipFor(existing().get('missionId', ''))
       );
-      allow list: if isActiveUser() && (
+      allow list: if !isUnionObserver() && isActiveUser() && (
         existing().userId == request.auth.uid ||
         isMissionLeadershipFor(existing().get('missionId', ''))
       );
-      allow create: if isValidId(reportId) && isActiveUser() &&
+      allow create: if isValidId(reportId) && isActiveWriter() &&
         isValidBorangB(incoming()) && incoming().keys().hasOnly(borangBKeys()) &&
         incoming().id == reportId && incoming().userId == request.auth.uid;
-      allow update: if isValidId(reportId) && isActiveUser() &&
+      allow update: if isValidId(reportId) && isActiveWriter() &&
         isValidBorangB(incoming()) && incoming().diff(existing()).affectedKeys().hasOnly(borangBKeys()) &&
         incoming().id == reportId && incoming().userId == existing().userId &&
         (incoming().createdAt == existing().createdAt || (existing().month is int && existing().createdAt is timestamp)) && (
           existing().userId == request.auth.uid ||
           isAdmin()
         );
-      allow delete: if isValidId(reportId) && isActiveUser() && (
+      allow delete: if isValidId(reportId) && isActiveWriter() && (
         existing().userId == request.auth.uid || isAdmin()
       );
     }
 
     // Pastoral Activities
     match /activities/{activityId} {
-      allow get: if isValidId(activityId) && isActiveUser() && (existing().userId == request.auth.uid || isAdmin());
-      allow list: if isActiveUser() && (existing().userId == request.auth.uid || isAdmin());
-      allow create: if isValidId(activityId) && isActiveUser() &&
+      allow read: if isUnionReaderFor(resource.data.get('missionId', resource.data.get('mission', '')));
+      allow get: if !isUnionObserver() && isValidId(activityId) && isActiveUser() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if !isUnionObserver() && isActiveUser() && (existing().userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(activityId) && isActiveWriter() &&
         isValidActivity(incoming()) &&
         incoming().userId == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
-      allow update: if isValidId(activityId) && isActiveUser() &&
+      allow update: if isValidId(activityId) && isActiveWriter() &&
         isValidActivity(incoming()) &&
         incoming().userId == existing().userId &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time && (
           existing().userId == request.auth.uid || isAdmin()
         );
-      allow delete: if isValidId(activityId) && isActiveUser() && (
+      allow delete: if isValidId(activityId) && isActiveWriter() && (
         existing().userId == request.auth.uid || isAdmin()
       );
     }
 
     // Pastoral Appointments
     match /appointments/{appointmentId} {
-      allow get: if isValidId(appointmentId) && isActiveUser() && existing().userId == request.auth.uid;
-      allow list: if isActiveUser() && existing().userId == request.auth.uid;
-      allow create: if isValidId(appointmentId) && isActiveUser() &&
+      allow read: if isUnionReaderFor(resource.data.get('missionId', resource.data.get('mission', '')));
+      allow get: if !isUnionObserver() && isValidId(appointmentId) && isActiveUser() && existing().userId == request.auth.uid;
+      allow list: if !isUnionObserver() && isActiveUser() && existing().userId == request.auth.uid;
+      allow create: if isValidId(appointmentId) && isActiveWriter() &&
         isValidAppointment(incoming()) &&
         incoming().userId == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
-      allow update: if isValidId(appointmentId) && isActiveUser() &&
+      allow update: if isValidId(appointmentId) && isActiveWriter() &&
         isValidAppointment(incoming()) &&
         incoming().userId == existing().userId &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         existing().userId == request.auth.uid;
-      allow delete: if isValidId(appointmentId) && isActiveUser() && existing().userId == request.auth.uid;
+      allow delete: if isValidId(appointmentId) && isActiveWriter() && existing().userId == request.auth.uid;
     }
 
     // Ministry Team & Church Elders
     match /ministry_team/{memberId} {
-      allow get: if isValidId(memberId) && isActiveUser() && (existing().userId == request.auth.uid || isAdmin());
-      allow list: if isActiveUser() && (existing().userId == request.auth.uid || isAdmin());
-      allow create: if isValidId(memberId) && isActiveUser() &&
+      allow read: if isUnionReaderFor(resource.data.get('missionId', resource.data.get('mission', '')));
+      allow get: if !isUnionObserver() && isValidId(memberId) && isActiveUser() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if !isUnionObserver() && isActiveUser() && (existing().userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(memberId) && isActiveWriter() &&
         isValidMinistryTeamMember(incoming()) &&
         incoming().userId == request.auth.uid &&
         exists(/databases/$(database)/documents/missions/$(incoming().missionId)) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
-      allow update: if isValidId(memberId) && isActiveUser() &&
+      allow update: if isValidId(memberId) && isActiveWriter() &&
         isValidMinistryTeamMember(incoming()) &&
         incoming().userId == existing().userId &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         (existing().userId == request.auth.uid || isAdmin());
-      allow delete: if isValidId(memberId) && isActiveUser() && (existing().userId == request.auth.uid || isAdmin());
+      allow delete: if isValidId(memberId) && isActiveWriter() && (existing().userId == request.auth.uid || isAdmin());
     }
 
     // Personal To-Dos
     match /todos/{todoId} {
-      allow get: if isValidId(todoId) && isActiveUser() && existing().userId == request.auth.uid;
-      allow list: if isActiveUser() && existing().userId == request.auth.uid;
-      allow create: if isValidId(todoId) && isActiveUser() &&
+      allow read: if isUnionReaderFor(resource.data.get('missionId', resource.data.get('mission', '')));
+      allow get: if !isUnionObserver() && isValidId(todoId) && isActiveUser() && existing().userId == request.auth.uid;
+      allow list: if !isUnionObserver() && isActiveUser() && existing().userId == request.auth.uid;
+      allow create: if isValidId(todoId) && isActiveWriter() &&
         isValidTodo(incoming()) &&
         incoming().userId == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
-      allow update: if isValidId(todoId) && isActiveUser() &&
+      allow update: if isValidId(todoId) && isActiveWriter() &&
         isValidTodo(incoming()) &&
         incoming().userId == existing().userId &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         existing().userId == request.auth.uid;
-      allow delete: if isValidId(todoId) && isActiveUser() && existing().userId == request.auth.uid;
+      allow delete: if isValidId(todoId) && isActiveWriter() && existing().userId == request.auth.uid;
     }
 
     // Personal / Local Events
     match /events/{eventId} {
-      allow get: if isValidId(eventId) && isActiveUser() && existing().userId == request.auth.uid;
-      allow list: if isActiveUser() && existing().userId == request.auth.uid;
-      allow create: if isValidId(eventId) && isActiveUser() &&
+      allow read: if isUnionReaderFor(resource.data.get('missionId', resource.data.get('mission', '')));
+      allow get: if !isUnionObserver() && isValidId(eventId) && isActiveUser() && existing().userId == request.auth.uid;
+      allow list: if !isUnionObserver() && isActiveUser() && existing().userId == request.auth.uid;
+      allow create: if isValidId(eventId) && isActiveWriter() &&
         isValidEvent(incoming()) &&
         incoming().userId == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
-      allow update: if isValidId(eventId) && isActiveUser() &&
+      allow update: if isValidId(eventId) && isActiveWriter() &&
         isValidEvent(incoming()) &&
         incoming().userId == existing().userId &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         existing().userId == request.auth.uid;
-      allow delete: if isValidId(eventId) && isActiveUser() && existing().userId == request.auth.uid;
+      allow delete: if isValidId(eventId) && isActiveWriter() && existing().userId == request.auth.uid;
     }
 
     // Mission-Wide Global Events
     match /global_events/{eventId} {
-      allow get: if isValidId(eventId) && isActiveUser() && (isAdmin() || existing().missionId == callerMissionId());
-      allow list: if isActiveUser() && (isAdmin() || existing().missionId == callerMissionId());
+      allow read: if isUnionReaderFor(existing().get('missionId', ''));
+      allow get: if !isUnionObserver() && isValidId(eventId) && isActiveUser() && (isAdmin() || existing().missionId == callerMissionId() || isUnionReaderFor(existing().missionId));
+      allow list: if !isUnionObserver() && isActiveUser() && (isAdmin() || existing().missionId == callerMissionId() || isUnionReaderFor(existing().missionId));
       allow create: if isValidId(eventId) && isValidGlobalEvent(incoming()) &&
         isEditorInMission(incoming().missionId) &&
         incoming().createdBy == request.auth.uid &&
         incoming().createdAt == request.time && incoming().updatedAt == request.time;
       allow update: if isValidId(eventId) && isValidGlobalEvent(incoming()) &&
-        isEditorInMission(existing().missionId) &&
-        incoming().missionId == existing().missionId &&
+        (isAdmin() || isEditorInMission(existing().get('missionId', ''))) &&
+        incoming().missionId == existing().get('missionId', incoming().missionId) &&
         incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
       allow delete: if isValidId(eventId) && isAdmin();
     }
 
     // Shared Resources
     match /resources/{resourceId} {
-      allow get: if isValidId(resourceId) && isActiveUser() && (isAdmin() || existing().missionId == callerMissionId());
-      allow list: if isActiveUser() && (isAdmin() || existing().missionId == callerMissionId());
+      allow read: if isUnionReaderFor(existing().get('missionId', ''));
+      allow get: if !isUnionObserver() && isValidId(resourceId) && isActiveUser() && (isAdmin() || existing().missionId == callerMissionId() || isUnionReaderFor(existing().missionId));
+      allow list: if !isUnionObserver() && isActiveUser() && (isAdmin() || existing().missionId == callerMissionId() || isUnionReaderFor(existing().missionId));
       allow create: if isValidId(resourceId) && isValidResource(incoming()) &&
         isEditorInMission(incoming().missionId) &&
         incoming().uploadedBy == request.auth.uid &&
         incoming().createdAt == request.time && incoming().updatedAt == request.time;
       allow update: if isValidId(resourceId) && isValidResource(incoming()) &&
-        isEditorInMission(existing().missionId) &&
+        (isAdmin() || isEditorInMission(userMission(existing()))) &&
         incoming().missionId == existing().missionId &&
-        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+        incoming().createdAt == existing().get('createdAt', existing().get('uploadedAt', incoming().createdAt)) && incoming().updatedAt == request.time;
       allow delete: if isValidId(resourceId) && isAdmin();
+    }
+
+    function approvedRequestHasTarget(requestId) {
+      let target = incoming().targetId;
+      let type = existing().get('type', 'church');
+      let path = type == 'region' ? 'regions' : type == 'district' ? 'districts' : 'churches';
+      let entity = getAfter(/databases/$(database)/documents/$(path)/$(target)).data;
+      return isValidId(target) && entity.originRequestId == requestId && entity.missionId == existing().missionId &&
+        entity.name == existing().get('name', existing().get('churchName', ''));
+    }
+
+    function validMissionLicense(data) {
+      return data.keys().hasAll(['plan', 'status', 'billingCycle', 'churchCountAtBilling', 'monthlyAmount', 'currency', 'updatedBy', 'updatedAt']) &&
+        data.plan in ['standard', 'premium'] && data.status in ['trial', 'active', 'expired', 'cancelled'] &&
+        data.billingCycle in ['monthly', 'annual'] && data.currency == 'MYR' &&
+        data.churchCountAtBilling is int && data.churchCountAtBilling >= 0 && data.churchCountAtBilling <= 100000 &&
+        data.monthlyAmount is number && data.monthlyAmount >= 0 && data.monthlyAmount <= 10000000 &&
+        (!('setupFee' in data) || (data.setupFee is number && data.setupFee >= 0 && data.setupFee <= 10000000)) &&
+        validOptBool(data, 'setupFeePaid') && validOptStr(data, 'billingEmail', 200) && validOptStr(data, 'notes', 2000) &&
+        (!('startDate' in data) || data.startDate == null || data.startDate is timestamp) &&
+        (!('expiresAt' in data) || data.expiresAt == null || data.expiresAt is timestamp) &&
+        (data.get('startDate', null) == null || data.get('expiresAt', null) == null || data.expiresAt >= data.startDate) &&
+        data.updatedBy == request.auth.uid && data.updatedAt == request.time;
+    }
+    function licenseKeys() {
+      return ['plan', 'status', 'billingCycle', 'churchCountAtBilling', 'monthlyAmount', 'currency', 'setupFee', 'setupFeePaid', 'billingEmail', 'notes', 'startDate', 'expiresAt', 'updatedAt', 'updatedBy'];
+    }
+    match /mission_licenses/{missionId} {
+      allow get: if isActiveUser() && (isSuperAdmin() || (!isUnionObserver() && callerMissionId() == missionId) || isUnionReaderFor(missionId));
+      allow list: if isSuperAdmin();
+      allow create: if isSuperAdmin() && exists(/databases/$(database)/documents/missions/$(missionId)) && validMissionLicense(incoming()) && incoming().keys().hasOnly(licenseKeys());
+      allow update: if isSuperAdmin() && exists(/databases/$(database)/documents/missions/$(missionId)) && validMissionLicense(incoming()) && incoming().diff(existing()).affectedKeys().hasOnly(licenseKeys());
+      allow delete: if false;
     }
 
     // Onboarding Location Requests
     match /locationRequests/{requestId} {
-      allow get: if isValidId(requestId) && isSignedIn() && (existing().userId == request.auth.uid || isMissionAdminFor(existing().get('missionId', '')));
-      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isMissionAdminFor(existing().get('missionId', '')));
-      allow create: if isValidId(requestId) && isVerified() &&
+      allow read: if isUnionReaderFor(resource.data.get('missionId', resource.data.get('mission', '')));
+      allow get: if !isUnionObserver() && isValidId(requestId) && isSignedIn() && (requestUser(existing()) == request.auth.uid || isMissionAdminFor(existing().get('missionId', '')));
+      allow list: if !isUnionObserver() && isSignedIn() && (requestUser(existing()) == request.auth.uid || isMissionAdminFor(existing().get('missionId', '')));
+      allow create: if !isUnionObserver() && isValidId(requestId) && isVerified() &&
         isValidLocationRequest(incoming()) &&
-        incoming().userId == request.auth.uid &&
+        requestUser(incoming()) == request.auth.uid &&
         incoming().status == 'pending' &&
         incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time;
-      allow update: if isValidId(requestId) && isMissionAdminFor(existing().get('missionId', '')) &&
-        isValidLocationRequest(incoming()) &&
-        incoming().userId == existing().userId &&
-        incoming().get('missionId', '') == existing().get('missionId', '') &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().updatedAt == request.time;
+        (!('updatedAt' in incoming()) || incoming().updatedAt == request.time);
+      allow update: if isMissionAdminFor(existing().get('missionId', '')) && isValidLocationRequest(incoming()) &&
+        existing().status == 'pending' && incoming().status in ['approved', 'rejected'] &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'resolvedBy', 'resolvedAt', 'reviewedBy', 'updatedAt', 'targetId']) &&
+        incoming().resolvedBy == request.auth.uid && incoming().resolvedAt == request.time && incoming().updatedAt == request.time &&
+        (incoming().status == 'rejected' || approvedRequestHasTarget(requestId));
       allow delete: if isValidId(requestId) && isAdmin();
     }
 
@@ -1159,8 +1225,9 @@ service cloud.firestore {
 
     // Admin Activity Audit Log (Append-only)
     match /admin_activity/{activityId} {
-      allow get: if isValidId(activityId) && isMissionAdminFor(existing().get('missionId', ''));
-      allow list: if isMissionAdminFor(existing().get('missionId', ''));
+      allow read: if isUnionReaderFor(resource.data.get('missionId', resource.data.get('mission', '')));
+      allow get: if !isUnionObserver() && isValidId(activityId) && isMissionAdminFor(existing().get('missionId', ''));
+      allow list: if !isUnionObserver() && isMissionAdminFor(existing().get('missionId', ''));
       allow create: if isValidId(activityId) && isMissionAdminFor(incoming().get('missionId', '')) &&
         isValidAdminActivity(incoming()) &&
         incoming().actorId == request.auth.uid &&

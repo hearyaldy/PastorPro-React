@@ -4,11 +4,6 @@ import { AlertTriangle, RefreshCw } from 'lucide-react';
 interface ErrorBoundaryState {
   hasError: boolean;
   message: string;
-  details?: {
-    operationType?: string;
-    path?: string | null;
-    error?: string;
-  };
 }
 
 export class ErrorBoundary extends React.Component<
@@ -20,24 +15,12 @@ export class ErrorBoundary extends React.Component<
     this.state = { hasError: false, message: '' };
   }
 
-  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
-    try {
-      const parsed = JSON.parse(error.message);
-      return {
-        hasError: true,
-        message: parsed.error || error.message,
-        details: {
-          operationType: parsed.operationType,
-          path: parsed.path,
-          error: parsed.error,
-        },
-      };
-    } catch {
-      return {
-        hasError: true,
-        message: error.message || 'An unexpected application error occurred.',
-      };
-    }
+  static getDerivedStateFromError(_error: Error): ErrorBoundaryState {
+    return { hasError: true, message: 'The workspace could not display this page. Reload the workspace to try again.' };
+  }
+
+  componentDidCatch(error: Error, info: React.ErrorInfo) {
+    console.error('Workspace rendering failed:', error, info);
   }
 
   render() {
@@ -52,12 +35,6 @@ export class ErrorBoundary extends React.Component<
             <p className="text-sm text-[var(--text-secondary)] leading-relaxed mb-4">
               {this.state.message}
             </p>
-            {this.state.details && (
-              <div className="mb-6 p-3 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-hairline)] text-xs font-mono-tabular space-y-1">
-                <div>Operation: {this.state.details.operationType || 'unknown'}</div>
-                <div>Collection Path: {this.state.details.path || 'n/a'}</div>
-              </div>
-            )}
             <button
               type="button"
               onClick={() => window.location.reload()}

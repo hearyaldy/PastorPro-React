@@ -19,7 +19,7 @@ import {
 import { Download, Edit3, Plus, Printer, Search, Trash2, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useMission } from '../contexts/MissionContext';
-import { db, handleFirestoreError, OperationType, reportListenerError } from '../lib/firebase';
+import { db, reportOperationError, OperationType, reportListenerError } from '../lib/firebase';
 import {
   exportToCsv,
   exportToExcel,
@@ -175,7 +175,7 @@ export function ActivitiesPage() {
       }
       setModalOpen(false);
     } catch (err) {
-      handleFirestoreError(
+      return reportOperationError(
         err,
         editingId ? OperationType.UPDATE : OperationType.CREATE,
         editingId ? `activities/${editingId}` : 'activities',
@@ -190,7 +190,7 @@ export function ActivitiesPage() {
       await deleteDoc(doc(db, 'activities', id));
       notify('Activity removed.', 'info');
     } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `activities/${id}`);
+      return reportOperationError(err, OperationType.DELETE, `activities/${id}`);
     }
   };
 
@@ -400,8 +400,8 @@ export function ActivitiesPage() {
 
       {/* Create/Edit Modal */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4 no-print">
-          <div className="max-w-lg w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden">
+        <div role="dialog" aria-modal="true" aria-label="Pastoral activity" className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4 no-print">
+          <div className="app-modal-panel max-w-lg w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden">
             <div className="px-6 py-4 border-b border-[var(--border-hairline)] flex items-center justify-between">
               <h2 className="text-base font-display font-semibold">
                 {editingId ? 'Edit Pastoral Activity' : 'Log Pastoral Activity'}
@@ -410,7 +410,7 @@ export function ActivitiesPage() {
                 type="button"
                 onClick={() => setModalOpen(false)}
                 className="p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-              >
+               aria-label="Close dialog">
                 <X className="w-4 h-4" />
               </button>
             </div>

@@ -1,3 +1,4 @@
+import { reportUserError } from '../lib/userErrors';
 import { useEffect, useRef, useState } from 'react';
 import { auth, db } from '../lib/firebase';
 import firebaseConfig from '../../firebase-applet-config.json';
@@ -53,7 +54,7 @@ export function MissionFinancialEditor({ church, profile, year, month, onClose }
       });
       if (saved) { setReports([saved]); setSelectedId(saved.id); setForm(financialForm(saved)); }
       setDirty(false);
-    } catch (err) { setError(err instanceof Error ? err.message : 'Save failed. Your entries have been kept.'); }
+    } catch (err) { setError(reportUserError(err, 'Save failed. Your entries have been kept.')); }
     finally { setSaving(false); }
   };
   const control = 'border border-[var(--border-hairline)] bg-[var(--bg-surface)] rounded-lg px-3 py-2';

@@ -1,3 +1,4 @@
+import { reportUserError } from '../lib/userErrors';
 import { useState } from 'react';
 import { useUnsavedChanges } from '../hooks/useUnsavedChanges';
 import { deletionErrorMessage } from '../lib/accountDeletion';
@@ -10,7 +11,7 @@ export function AccountDeletionPanel({ email, providers, onRequest }: { email: s
   return <section className="rounded-xl border border-red-200 bg-[var(--bg-surface)] p-6 space-y-5" aria-labelledby="delete-account-heading">
     <h2 id="delete-account-heading" className="text-xl font-semibold">Permanently delete my account</h2><p className="text-sm">Signed in as <strong>{email}</strong>.</p>
     <ul className="list-disc pl-5 text-sm leading-7 space-y-1 text-[var(--text-secondary)]"><li>Your login account, profile, activities, appointments, tasks, personal events and other personal workspace records will be removed.</li><li>Submitted church reports will remain as organizational records. Your structured account attribution will be removed or replaced with “Deleted user”. Report answers, notes and statistics remain.</li><li>This affects the same account in both the web and Flutter applications. Download any personal records you want to keep before continuing.</li><li>Browser caches, exported files and device-local Flutter files are not remotely erased. Clear site/app data on shared devices.</li><li>Deletion runs in the background and cannot be undone once processing starts.</li></ul>
-    <form className="space-y-5" onSubmit={async event => { event.preventDefault(); if (!enabled) return; setBusy(true); setError(''); try { await onRequest(provider, password); setPassword(''); } catch (err) { setError(deletionErrorMessage(err)); setPassword(''); } finally { setBusy(false); } }}>
+    <form className="space-y-5" onSubmit={async event => { event.preventDefault(); if (!enabled) return; setBusy(true); setError(''); try { await onRequest(provider, password); setPassword(''); } catch (err) { setError(reportUserError(deletionErrorMessage(err))); setPassword(''); } finally { setBusy(false); } }}>
       <fieldset disabled={busy} className="space-y-4"><legend className="text-sm font-medium mb-3">Confirm your identity</legend>
         {available.length > 1 && <label className="block text-sm">Sign-in method<select className="block border border-[var(--border-hairline)] rounded-lg p-2 mt-2 bg-[var(--bg-surface)]" value={provider} onChange={event => { setProvider(event.target.value); setPassword(''); }}>{available.map(value => <option value={value} key={value}>{value === 'google.com' ? 'Google' : 'Email and password'}</option>)}</select></label>}
         {provider === 'google.com' && <p className="text-sm text-[var(--text-secondary)]">Google will ask you to sign in again before the deletion request is sent.</p>}

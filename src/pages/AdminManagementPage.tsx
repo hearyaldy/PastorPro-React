@@ -1,3 +1,8 @@
+import { AdminHub } from '../components/admin/AdminHub';
+import { AdminChurchPanel } from '../components/admin/AdminChurchPanel';
+import { AdminLicensesPanel } from '../components/admin/AdminLicensesPanel';
+import { AdminUtilitiesPanel } from '../components/admin/AdminUtilitiesPanel';
+import type { NavRouteId } from '../components/WorkspaceShell';
 import { useHierarchyLabels } from '../hooks/useHierarchyLabels';
 import { StatisticsCards } from '../components/StatisticsCards';
 import { ReportPreview } from '../components/ReportPreview';
@@ -18,6 +23,7 @@ import {
   Check,
   Edit3,
   Plus,
+  Printer,
   Search,
   Sparkles,
   Trash2,
@@ -27,7 +33,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useMission } from '../contexts/MissionContext';
-import { db, handleFirestoreError, OperationType, reportListenerError } from '../lib/firebase';
+import { db, reportOperationError, OperationType, reportListenerError } from '../lib/firebase';
 import { readUserProfile, writeUserUpdates } from '../lib/userProfiles';
 import { saveWithOptionalAudit } from '../lib/auditedSave';
 import { unionSaveError } from '../lib/saveErrors';
@@ -46,7 +52,7 @@ import {
   type UserRole,
 } from '../types';
 
-type AdminTab = 'approvals' | 'unions' | 'missions' | 'regions' | 'districts' | 'churches';
+type AdminTab = 'overview' | 'licenses' | 'utilities' | 'approvals' | 'unions' | 'missions' | 'regions' | 'districts' | 'churches';
 
 
 function resolveApprovalStatus(u: UserProfile): UserApprovalStatus {
@@ -60,14 +66,14 @@ function resolveApprovalStatus(u: UserProfile): UserApprovalStatus {
   return u.isActive === false ? 'rejected' : 'approved';
 }
 
-export function AdminManagementPage({ onManageDepartmentForms }: { onManageDepartmentForms?: () => void }) {
+export function AdminManagementPage({ onManageDepartmentForms, onNavigate }: { onManageDepartmentForms?: () => void; onNavigate?: (route: NavRouteId) => void }) {
   const labels = useHierarchyLabels();
   const { profile, capabilities } = useAuth();
   const { unions, missions, regions, districts, churches, logAdminActivity } = useMission();
   const { notify } = useToast();
 
   const [preview, setPreview] = useState<PrintableReport | null>(null);
-  const [tab, setTab] = useState<AdminTab>('approvals');
+  const [tab, setTab] = useState<AdminTab>('overview');
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [loadingUsers, setLoadingUsers] = useState(true);
   const [usersError, setUsersError] = useState<string | null>(null);
@@ -258,7 +264,7 @@ export function AdminManagementPage({ onManageDepartmentForms }: { onManageDepar
       await logAdminActivity('UPDATE_USER', 'users', summary, target.uid);
       notify(toastMsg, 'success');
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `users/${target.uid}`);
+      return reportOperationError(err, OperationType.UPDATE, `users/${target.uid}`);
     }
   };
 
@@ -370,6 +376,7 @@ export function AdminManagementPage({ onManageDepartmentForms }: { onManageDepar
     } catch (err) {
       reportListenerError(err, OperationType.WRITE, 'unions');
       setUnionError(unionSaveError(err));
+      notify(unionSaveError(err), 'error');
     } finally {
       unionSaveInFlight.current = false;
       setSavingUnion(false);
@@ -410,7 +417,7 @@ export function AdminManagementPage({ onManageDepartmentForms }: { onManageDepar
       setMissionCode('');
       setMissionHq('');
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, 'missions');
+      return reportOperationError(err, OperationType.WRITE, 'missions');
     }
   };
 
@@ -444,7 +451,7 @@ export function AdminManagementPage({ onManageDepartmentForms }: { onManageDepar
       setRegionName('');
       setRegionCode('');
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, 'regions');
+      return reportOperationError(err, OperationType.WRITE, 'regions');
     }
   };
 
@@ -480,7 +487,7 @@ export function AdminManagementPage({ onManageDepartmentForms }: { onManageDepar
       setDistrictName('');
       setDistrictPastorName('');
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, 'districts');
+      return reportOperationError(err, OperationType.WRITE, 'districts');
     }
   };
 
@@ -524,7 +531,7 @@ export function AdminManagementPage({ onManageDepartmentForms }: { onManageDepar
       setChurchTreasurerName('');
       setChurchMembers(50);
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, 'churches');
+      return reportOperationError(err, OperationType.WRITE, 'churches');
     }
   };
 
@@ -547,7 +554,7 @@ export function AdminManagementPage({ onManageDepartmentForms }: { onManageDepar
       );
       notify(`${label} ${nextActive ? 'activated' : 'deactivated'}.`, 'info');
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `${col}/${id}`);
+      return reportOperationError(err, OperationType.UPDATE, `${col}/${id}`);
     }
   };
 
@@ -561,7 +568,7 @@ export function AdminManagementPage({ onManageDepartmentForms }: { onManageDepar
       await logAdminActivity(`DELETE_${col.toUpperCase()}`, col, `Deleted ${label}`, id);
       notify(`${label} removed.`, 'info');
     } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `${col}/${id}`);
+      return reportOperationError(err, OperationType.DELETE, `${col}/${id}`);
     }
   };
 
@@ -569,30 +576,44 @@ export function AdminManagementPage({ onManageDepartmentForms }: { onManageDepar
     <div className="space-y-6">
       {profile?.isActive && ['super_admin', 'admin'].includes(profile.userRole) && onManageDepartmentForms && <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 flex flex-wrap items-center justify-between gap-4"><div><h3 className="font-semibold">Department report forms</h3><p className="text-sm text-[var(--text-secondary)] mt-1">Build report questions, publish forms, and review church responses.</p></div><button className="px-4 py-2 rounded-lg bg-purple-700 text-white text-sm" onClick={onManageDepartmentForms}>Open Form Builder</button></div>}
 
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="font-semibold">Administration overview</h3>
+        <button
+          type="button"
+          className="admin-icon-btn no-print shrink-0"
+          aria-label="Preview / print administration statistics"
+          title="Preview / print administration statistics"
+          onClick={() => setPreview({
+            title: 'Administration Statistics', subtitle: profile?.missionName || 'Workspace', filename: 'Administration_Statistics',
+            sections: [{ title: 'Account Overview', rows: [['Pending Approvals', pendingUsers.length], ['Approved Active Accounts', approvedActiveCount], ['Visible Accounts', users.length]] },
+              { title: 'Hierarchy Overview', rows: [['Unions', unions.length], ['Missions', missions.length], ['Regions', regions.length], ['Districts', districts.length], ['Churches', churches.length]] }],
+          })}
+        >
+          <Printer className="w-4 h-4" />
+        </button>
+      </div>
       <StatisticsCards items={[
         { label: 'Pending Login Approvals', value: pendingUsers.length, icon: 'calendar', color: 'orange' },
         { label: 'Approved Active Accounts', value: `${approvedActiveCount} / ${users.length}`, icon: 'check', color: 'green' },
         { label: 'Unions & Missions', value: `${unions.length} / ${missions.length}`, icon: 'people', color: 'blue' },
         { label: 'Regions / Districts / Churches', value: `${regions.length} / ${districts.length} / ${churches.length}`, icon: 'distance', color: 'purple' },
       ]} />
-      <button className="no-print text-xs border border-[var(--border-hairline)] rounded-lg px-3 py-2" onClick={() => setPreview({
-        title: 'Administration Statistics', subtitle: profile?.missionName || 'Workspace', filename: 'Administration_Statistics',
-        sections: [{ title: 'Account Overview', rows: [['Pending Approvals', pendingUsers.length], ['Approved Active Accounts', approvedActiveCount], ['Visible Accounts', users.length]] },
-          { title: 'Hierarchy Overview', rows: [['Unions', unions.length], ['Missions', missions.length], ['Regions', regions.length], ['Districts', districts.length], ['Churches', churches.length]] }],
-      })}>Preview / Print Statistics</button>
       {preview && <ReportPreview report={preview} onClose={() => setPreview(null)} />}
 
       {/* Toolbar: Segmented Navigation + Baseline Seed */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="inline-flex flex-wrap p-1 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-hairline)] self-start gap-0.5">
+        <div className="inline-flex flex-wrap max-w-full gap-1 p-1 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-hairline)] self-start">
           {(
             [
+              ['overview', 'Admin Overview'],
               ['approvals', `User Login Approvals (${pendingUsers.length})`],
               ['unions', `Unions (${unions.length})`],
               ['missions', `Missions (${missions.length})`],
               ['regions', `Regions (${regions.length})`],
               ['districts', `Districts (${districts.length})`],
               ['churches', `Churches (${churches.length})`],
+              ['utilities', 'Diagnostics & Exports'],
+              ...(profile?.userRole === 'super_admin' ? [['licenses', 'Licenses & Invoices'] as const] : []),
             ] as const
           ).map(([id, label]) => (
             <button
@@ -626,7 +647,7 @@ export function AdminManagementPage({ onManageDepartmentForms }: { onManageDepar
         <div className="space-y-6">
           {/* Pending Login Approval Queue */}
           <section className="border border-[var(--border-hairline)] rounded-xl bg-[var(--bg-surface)] overflow-hidden">
-            <div className="px-5 py-4 border-b border-[var(--border-hairline)] flex items-center justify-between gap-4">
+            <div className="px-5 py-4 border-b border-[var(--border-hairline)] flex flex-wrap items-center justify-between gap-4">
               <div>
                 <h2 className="text-sm font-semibold">Pending Login Approvals</h2>
                 <p className="text-xs text-[var(--text-muted)] mt-0.5">
@@ -769,7 +790,7 @@ export function AdminManagementPage({ onManageDepartmentForms }: { onManageDepar
           {/* All Users Table */}
           <section className="space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="inline-flex p-1 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-hairline)] self-start">
+              <div className="inline-flex flex-wrap max-w-full gap-1 p-1 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-hairline)] self-start">
                 {(
                   [
                     ['all', `All (${users.length})`],
@@ -1024,7 +1045,7 @@ export function AdminManagementPage({ onManageDepartmentForms }: { onManageDepar
               aria-busy={savingUnion}
               className="border border-[var(--border-hairline)] rounded-xl bg-[var(--bg-surface)] p-5 space-y-3"
             >
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between">
                 <h2 className="text-sm font-semibold">
                   {editingUnion ? `Edit Union: ${editingUnion.name}` : 'Create Union'}
                 </h2>
@@ -1105,7 +1126,7 @@ export function AdminManagementPage({ onManageDepartmentForms }: { onManageDepar
             </div>
           )}
 
-          <div className="border border-[var(--border-hairline)] rounded-xl bg-[var(--bg-surface)] overflow-hidden">
+          <div className="overflow-x-auto border border-[var(--border-hairline)] rounded-xl bg-[var(--bg-surface)]">
             <table className="w-full text-left border-collapse text-sm">
               <thead>
                 <tr className="border-b border-[var(--border-hairline)] text-xs text-[var(--text-muted)]">
@@ -1207,7 +1228,7 @@ export function AdminManagementPage({ onManageDepartmentForms }: { onManageDepar
               onSubmit={handleSaveMission}
               className="border border-[var(--border-hairline)] rounded-xl bg-[var(--bg-surface)] p-5 space-y-3"
             >
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between">
                 <h2 className="text-sm font-semibold">
                   {editingMission ? `Edit Mission: ${editingMission.name}` : 'Create Mission'}
                 </h2>
@@ -1296,7 +1317,7 @@ export function AdminManagementPage({ onManageDepartmentForms }: { onManageDepar
             </form>
           )}
 
-          <div className="border border-[var(--border-hairline)] rounded-xl bg-[var(--bg-surface)] overflow-hidden">
+          <div className="overflow-x-auto border border-[var(--border-hairline)] rounded-xl bg-[var(--bg-surface)]">
             <table className="w-full text-left border-collapse text-sm">
               <thead>
                 <tr className="border-b border-[var(--border-hairline)] text-xs text-[var(--text-muted)]">
@@ -1376,7 +1397,7 @@ export function AdminManagementPage({ onManageDepartmentForms }: { onManageDepar
             onSubmit={handleSaveRegion}
             className="border border-[var(--border-hairline)] rounded-xl bg-[var(--bg-surface)] p-5 space-y-3"
           >
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between">
               <h2 className="text-sm font-semibold">
                 {editingRegion ? `Edit Region: ${editingRegion.name}` : 'Add Region'}
               </h2>
@@ -1449,7 +1470,7 @@ export function AdminManagementPage({ onManageDepartmentForms }: { onManageDepar
             </div>
           </form>
 
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <select
               value={regionMissionFilter}
               onChange={(e) => setRegionMissionFilter(e.target.value)}
@@ -1467,7 +1488,7 @@ export function AdminManagementPage({ onManageDepartmentForms }: { onManageDepar
             </span>
           </div>
 
-          <div className="border border-[var(--border-hairline)] rounded-xl bg-[var(--bg-surface)] overflow-hidden">
+          <div className="overflow-x-auto border border-[var(--border-hairline)] rounded-xl bg-[var(--bg-surface)]">
             <table className="w-full text-left border-collapse text-sm">
               <thead>
                 <tr className="border-b border-[var(--border-hairline)] text-xs text-[var(--text-muted)]">
@@ -1535,7 +1556,7 @@ export function AdminManagementPage({ onManageDepartmentForms }: { onManageDepar
             onSubmit={handleSaveDistrict}
             className="border border-[var(--border-hairline)] rounded-xl bg-[var(--bg-surface)] p-5 space-y-3"
           >
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between">
               <h2 className="text-sm font-semibold">
                 {editingDistrict ? `Edit District: ${editingDistrict.name}` : 'Add District'}
               </h2>
@@ -1607,7 +1628,7 @@ export function AdminManagementPage({ onManageDepartmentForms }: { onManageDepar
             </div>
           </form>
 
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <select
               value={districtRegionFilter}
               onChange={(e) => setDistrictRegionFilter(e.target.value)}
@@ -1625,7 +1646,7 @@ export function AdminManagementPage({ onManageDepartmentForms }: { onManageDepar
             </span>
           </div>
 
-          <div className="border border-[var(--border-hairline)] rounded-xl bg-[var(--bg-surface)] overflow-hidden">
+          <div className="overflow-x-auto border border-[var(--border-hairline)] rounded-xl bg-[var(--bg-surface)]">
             <table className="w-full text-left border-collapse text-sm">
               <thead>
                 <tr className="border-b border-[var(--border-hairline)] text-xs text-[var(--text-muted)]">
@@ -1686,219 +1707,21 @@ export function AdminManagementPage({ onManageDepartmentForms }: { onManageDepar
       )}
 
       {/* TAB 6: CHURCHES */}
-      {tab === 'churches' && (
-        <div className="space-y-5">
-          <form
-            onSubmit={handleSaveChurch}
-            className="border border-[var(--border-hairline)] rounded-xl bg-[var(--bg-surface)] p-5 space-y-3"
-          >
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold">
-                {editingChurch ? `Edit Church: ${editingChurch.name}` : 'Add Church'}
-              </h2>
-              {editingChurch && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditingChurch(null);
-                    setChurchName('');
-                    setChurchCode('');
-                    setChurchTreasurerName('');
-                    setChurchMembers(50);
-                  }}
-                  className="text-xs text-[var(--text-muted)]"
-                >
-                  Cancel Edit
-                </button>
-              )}
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-6 gap-3 items-end">
-              <div>
-                <label className="block text-xs text-[var(--text-secondary)] mb-1">
-                  District *
-                </label>
-                <select
-                  value={churchDistrictId || districts[0]?.id || ''}
-                  onChange={(e) => setChurchDistrictId(e.target.value)}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
-                >
-                  {districts.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="sm:col-span-2">
-                <label className="block text-xs text-[var(--text-secondary)] mb-1">
-                  Church Name *
-                </label>
-                <input
-                  type="text"
-                  required
-                  maxLength={160}
-                  value={churchName}
-                  onChange={(e) => setChurchName(e.target.value)}
-                  placeholder="e.g. Kiulu SDA Church"
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
-                />
-              </div>
-              <div>
-                <label className="block text-xs text-[var(--text-secondary)] mb-1">
-                  Code
-                </label>
-                <input
-                  type="text"
-                  maxLength={32}
-                  value={churchCode}
-                  onChange={(e) => setChurchCode(e.target.value)}
-                  placeholder="SAM-015"
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
-                />
-              </div>
-              <div>
-                <label className="block text-xs text-[var(--text-secondary)] mb-1">
-                  Members
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  max={100000}
-                  value={churchMembers}
-                  onChange={(e) => setChurchMembers(Number(e.target.value))}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] font-mono-tabular"
-                />
-              </div>
-              <button
-                type="submit"
-                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-medium rounded-lg bg-[var(--accent-primary)] text-white h-[38px] whitespace-nowrap"
-              >
-                {editingChurch ? <Check className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
-                <span>{editingChurch ? 'Save Church' : 'Add Church'}</span>
-              </button>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div>
-                <label className="block text-xs text-[var(--text-secondary)] mb-1">
-                  Church Treasurer Name (Optional)
-                </label>
-                <input
-                  type="text"
-                  maxLength={120}
-                  value={churchTreasurerName}
-                  onChange={(e) => setChurchTreasurerName(e.target.value)}
-                  placeholder="Assigned treasurer name"
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
-                />
-              </div>
-            </div>
-          </form>
+      {tab === 'churches' && <AdminChurchPanel />}
+      {tab === 'overview' && <AdminHub onTab={setTab} onNavigate={onNavigate} />}
+      {tab === 'utilities' && <AdminUtilitiesPanel />}
+      {tab === 'licenses' && <AdminLicensesPanel />}
 
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <select
-              value={churchDistrictFilter}
-              onChange={(e) => setChurchDistrictFilter(e.target.value)}
-              className="px-3 py-1.5 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] self-start"
-            >
-              <option value="all">All Districts</option>
-              {districts.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
-                </option>
-              ))}
-            </select>
-            <div className="relative">
-              <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={churchSearch}
-                onChange={(e) => setChurchSearch(e.target.value)}
-                placeholder="Search church or code..."
-                className="pl-9 pr-3 py-1.5 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] w-64"
-              />
-            </div>
-          </div>
-
-          <div className="border border-[var(--border-hairline)] rounded-xl bg-[var(--bg-surface)] overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-sm">
-                <thead>
-                  <tr className="border-b border-[var(--border-hairline)] text-xs text-[var(--text-muted)]">
-                    <th className="py-3 px-4 font-medium">Code</th>
-                    <th className="py-3 px-4 font-medium">Church</th>
-                    <th className="py-3 px-4 font-medium">District</th>
-                    <th className="py-3 px-4 font-medium">Region</th>
-                    <th className="py-3 px-4 font-medium">Treasurer</th>
-                    <th className="py-3 px-4 font-medium text-right">Members</th>
-                    <th className="py-3 px-4 font-medium text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border-hairline)]">
-                  {filteredChurches.map((c) => (
-                    <tr key={c.id} className="hover:bg-[var(--bg-subtle)]/40">
-                      <td className="py-3 px-4 font-mono-tabular text-xs font-semibold">
-                        {c.churchCode || '—'}
-                      </td>
-                      <td className="py-3 px-4 font-medium">{c.name}</td>
-                      <td className="py-3 px-4 text-xs text-[var(--text-secondary)]">
-                        {labels.district(c.districtId)}
-                      </td>
-                      <td className="py-3 px-4 text-xs text-[var(--text-secondary)]">
-                        {labels.region(c.regionId)}
-                      </td>
-                      <td className="py-3 px-4 text-xs text-[var(--text-secondary)]">
-                        {c.treasurerName || '—'}
-                      </td>
-                      <td className="py-3 px-4 text-right font-mono-tabular">
-                        {c.memberCount ?? 0}
-                      </td>
-                      <td className="py-3 px-4 text-right">
-                        <div className="inline-flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingChurch(c);
-                              setChurchDistrictId(c.districtId);
-                              setChurchName(c.name);
-                              setChurchCode(c.churchCode || '');
-                              setChurchTreasurerName(c.treasurerName || '');
-                              setChurchMembers(c.memberCount ?? 0);
-                            }}
-                            className="p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                            aria-label={`Edit ${c.name}`}
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteEntity('churches', c.id, c.name)}
-                            className="p-1 text-red-600 dark:text-red-400"
-                            aria-label={`Delete ${c.name}`}
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Reject Login Modal */}
       {rejectModalUser && (
-        <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4">
-          <div className="max-w-md w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 space-y-4">
-            <div className="flex items-center justify-between">
+        <div role="dialog" aria-modal="true" aria-label="Administration details" className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4">
+          <div className="app-modal-panel max-w-md w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between">
               <h3 className="text-base font-display font-semibold">Decline Login Request</h3>
               <button
                 type="button"
                 onClick={() => setRejectModalUser(null)}
                 className="p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-              >
+               aria-label="Close dialog">
                 <X className="w-4 h-4" />
               </button>
             </div>

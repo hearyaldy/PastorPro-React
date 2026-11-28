@@ -60,6 +60,7 @@ function WorkspaceRouter() {
   const [reportContext, setReportContext] = useState<MissionReportContext | undefined>();
   const [route, setRoute] = useState<NavRouteId>('overview');
   const navigate = (next: NavRouteId, context?: MissionReportContext) => {
+    if (profile?.userRole === 'union_maum' && ['my-ministry', 'activities', 'borang-b', 'appointments-todos', 'profile', 'admin-console', 'admin-hierarchy', 'admin-users', 'admin-department-forms'].includes(next)) return;
     if (next === route) return;
     if (window.dispatchEvent(new CustomEvent('pastorpro:before-navigate', { cancelable: true }))) { setReportContext(context); setRoute(next); }
   };
@@ -200,7 +201,7 @@ function WorkspaceRouter() {
           {authError}
         </div>
       )}
-      {route === 'overview' && <DashboardOverview onNavigate={navigate} />}
+      {route === 'overview' && (profile?.userRole === 'union_maum' ? <MyMissionPage onNavigate={navigate} onReportNavigate={(next, context) => navigate(next, context)} /> : <DashboardOverview onNavigate={navigate} />)}
       {route === 'my-mission' && <MyMissionPage onNavigate={navigate} onReportNavigate={(next, context) => { navigate(next, context); }} />}
       {route === 'my-ministry' && <MyMinistryPage onNavigate={navigate} />}
       {route === 'activities' && <ActivitiesPage />}
@@ -212,7 +213,7 @@ function WorkspaceRouter() {
       {route === 'appointments-todos' && <AppointmentsTodosPage />}
       {route === 'departments' && <DepartmentsPage />}
       {route === 'resources-settings' && <ResourcesSettingsPage />}
-      {route === 'admin-console' && <AdminManagementPage onManageDepartmentForms={() => navigate('admin-department-forms')} />}
+      {route === 'admin-console' && <AdminManagementPage onNavigate={navigate} onManageDepartmentForms={() => navigate('admin-department-forms')} />}
       {route === 'admin-department-forms' && <QuarterlyDepartmentsPage adminMode />}
       {route === 'admin-hierarchy' && <AdminHierarchyPage />}
       {route === 'admin-users' && <AdminStaffUsersPage />}
