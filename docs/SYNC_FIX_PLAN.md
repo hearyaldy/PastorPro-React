@@ -202,6 +202,29 @@ for that phase are verified. Reopen a completed phase if a regression is found.
 
 ## Change log
 
+- 2026-11-29: Fixed a `users/{userId}` rules bug where a super_admin (or any
+  caller) could not update ANY field on a legacy user whose existing document
+  carried `deletionPending` (set by the account-deletion function and never
+  cleared), `churchIds` (multi-church treasurers), or an explicit `null` on
+  `unionId`/`unionName`/`missionId`/`missionName`/`regionId`/`regionName`/
+  `districtId`/`districtName`/`churchName` — `isValidUser` re-validates the
+  entire merged document on every update (not just the diff), and these
+  legacy shapes (documented in `SYNC_DATA_CONTRACT.md`) failed its strict,
+  non-nullable `validOptStr` checks and its `keys().hasOnly([...])`
+  allowlist. Added both fields to the allowlist and switched those nine
+  fields to the existing nullable-string helper. A long investigation into an
+  apparent Firestore 1000-expression-evaluation-budget error on this same
+  rule turned out to be a test-authoring mistake (`new Date()` instead of
+  `serverTimestamp()` for `updatedAt`), not a real rules limit; no
+  refactor was needed or applied beyond the allowlist/nullability fix, and no
+  unrelated rules changes were made while chasing it down.
+  Verification: 83/83 rules tests (5 new, `tests/userRoleUpdate.rules.test.ts`),
+  63/63 unit tests, production build pass. **Not deployed** — this repo's
+  rules have never been deployed to production (see Phase 3); the live
+  deployed rules may differ and were not inspected in this change. If the
+  reported symptom persists in production after this is deployed, compare
+  against the actually-live ruleset next, not this file alone.
+
 - 2026-11-29: Repointed the React Church Ledger page from its just-shipped
   schemaVersion-2 contract onto Flutter's actual `church_ledger_entries`/
   `financial_reports` contract, per the user's explicit decision, so a

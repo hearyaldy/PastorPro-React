@@ -46,6 +46,15 @@ Updating their personal details must preserve these records without demanding
 a destructive profile replacement. New React profiles still require explicit
 identity, approval state, and server timestamps.
 
+2026-11-29: `firestore.rules`' `isValidUser` previously rejected exactly this —
+an explicit `null` on `unionId`/`unionName`/`missionId`/`missionName`/
+`regionId`/`regionName`/`districtId`/`districtName`/`churchName`, or the
+presence of `deletionPending`/`churchIds`, blocked updating *any* field
+(including role) on such a user doc, by any caller, since `allow update`
+revalidates the entire merged document. Fixed locally (not deployed) by
+widening the allowlist and switching those nine fields to nullable-string
+validation. See the matching `SYNC_FIX_PLAN.md` change-log entry.
+
 Global admins manage users across missions. Mission admins manage lower roles
 inside their own mission and cannot transfer users between missions. Global
 admins handle unassigned pending accounts. Saved assignments are admin-managed;

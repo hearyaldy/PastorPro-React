@@ -193,9 +193,9 @@ service cloud.firestore {
         data.keys().hasOnly([
           'uid', 'email', 'displayName', 'photoURL', 'phone', 'userRole', 'role', 'roleTitle',
           'isAdmin', 'isEditor', 'isMissionAdmin', 'isChurchTreasurer', 'level', 'unionId', 'unionName', 'missionId', 'mission', 'missionName',
-          'regionId', 'region', 'regionName', 'districtId', 'district', 'districtName', 'churchId', 'churchName',
+          'regionId', 'region', 'regionName', 'districtId', 'district', 'districtName', 'churchId', 'churchName', 'churchIds',
           'isPremium', 'isActive', 'isApproved', 'approvalStatus', 'approvedBy', 'approvalNote',
-          'onboardingCompleted', 'createdAt', 'updatedAt'
+          'onboardingCompleted', 'createdAt', 'updatedAt', 'deletionPending'
         ]) &&
         (!('uid' in data) || isValidId(data.uid)) &&
         data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
@@ -207,19 +207,25 @@ service cloud.firestore {
         nullableOptStr(data, 'roleTitle', 80) &&
         validOptBool(data, 'isAdmin') &&
         validOptInt(data, 'level', 1, 5) &&
-        validOptStr(data, 'unionId', 128) &&
-        validOptStr(data, 'unionName', 120) &&
-        validOptStr(data, 'missionId', 128) &&
+        // nullableOptStr (not validOptStr) on every assignment Id/Name field:
+        // legacy Flutter-origin user docs can carry an explicit null here
+        // (see SYNC_DATA_CONTRACT.md). Rejecting that would block updating
+        // ANY field on such a doc, including a super_admin's own role change,
+        // since allow update revalidates the whole merged document, not the diff.
+        nullableOptStr(data, 'unionId', 128) &&
+        nullableOptStr(data, 'unionName', 120) &&
+        nullableOptStr(data, 'missionId', 128) &&
         nullableOptStr(data, 'mission', 128) &&
-        validOptStr(data, 'missionName', 120) &&
-        validOptStr(data, 'regionId', 128) &&
+        nullableOptStr(data, 'missionName', 120) &&
+        nullableOptStr(data, 'regionId', 128) &&
         nullableOptStr(data, 'region', 128) &&
-        validOptStr(data, 'regionName', 120) &&
-        validOptStr(data, 'districtId', 128) &&
+        nullableOptStr(data, 'regionName', 120) &&
+        nullableOptStr(data, 'districtId', 128) &&
         nullableOptStr(data, 'district', 128) &&
-        validOptStr(data, 'districtName', 120) &&
+        nullableOptStr(data, 'districtName', 120) &&
         nullableOptStr(data, 'churchId', 128) &&
-        validOptStr(data, 'churchName', 120) &&
+        nullableOptStr(data, 'churchName', 120) &&
+        (!('churchIds' in data) || data.churchIds is list) &&
         validOptBool(data, 'isPremium') &&
         validOptBool(data, 'isActive') &&
         validOptBool(data, 'isApproved') &&
@@ -228,7 +234,8 @@ service cloud.firestore {
         validOptStr(data, 'approvalNote', 300) &&
         data.onboardingCompleted is bool &&
         (!('createdAt' in data) || data.createdAt is timestamp) &&
-        (!('updatedAt' in data) || data.updatedAt is timestamp);
+        (!('updatedAt' in data) || data.updatedAt is timestamp) &&
+        validOptBool(data, 'deletionPending');
     }
 
     function isValidUnion(data) {
