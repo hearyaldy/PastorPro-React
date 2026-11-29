@@ -1983,6 +1983,10 @@ planning request. Existing uncommitted Borang B summary work is preserved.
 
 ## Church ledger web-first implementation/release — 2026-11-29
 
+The initial checklist below records the tested Functions v1 prototype. The Spark
+v2 amendment below supersedes its runtime, release-switch and server-only-write
+assumptions. Do not interpret v1 validation as v2 release verification.
+
 User decisions superseding the initial plan: mission contribution comes only from
 submitted district-pastor Borang B; church ledger/manual financial reports never
 feed mission totals. Tithe is protected from ordinary expenses. Include receipts,
@@ -2041,15 +2045,10 @@ not a Flutter release, production balance migration or guessed assignment repair
       cases, three focused-policy cases, four critical browser flows and the Pages
       artifact/browser preflight. Historical verification survives reassignment;
       account cleanup preserves amounts and verification while de-attributing UID.
-- [ ] Backend deployment is blocked by the existing project's Spark billing plan.
-      Firebase CLI rejected enabling Cloud Build with HTTP 400 and explicitly
-      requires Blaze; functions were not deployed. Do not release the permission
-      patch, activate the switch or publish an app calling unavailable services.
-      User asked whether to enable Blaze or retain Spark and redesign; awaiting
-      the hosting decision. No billing upgrade was performed.
-- [ ] Once hosting is resolved: focused backend/rules deployment, activation,
-      Pages publication and live checks. Current production rules still match
-      ed93f709-f549-4c61-9957-d2c27dccceee; the existing website is unchanged.
+- [x] Resolve hosting choice: user chose **keep Spark**. The Functions attempt
+      stopped before deployment because Cloud Build required Blaze; no billing
+      upgrade or release-switch activation occurred. Use the Spark amendment.
+- [ ] Spark v2 focused rules deployment, Pages publication and live checks.
 - [ ] Actual signed-in operational review, initial balances and administrator
       assignment corrections where needed. Historical reports lacking verifiable
       authorship are excluded with notices; no silent retrospective repair.
@@ -2070,3 +2069,41 @@ functions:account-services:processAccountDeletion --project pastor-report-e4c52
 Blaze. The prepared web build remains unpublished. This is a Firebase billing
 restriction, not an automatic approval-review rejection. No production ledger,
 account, financial report, authority flag or opening balance was written.
+
+
+### Spark v2 amendment — 2026-11-29 (in progress)
+
+- [x] Replace callable gateway with online Firestore transactions and a focused
+      getAfter-validated journal/control/period/audit contract, schemaVersion 2.
+      Derive balanced debit/credit lines from fixed integer account deltas.
+      Keep tithe protection, drafts, idempotency, immutable financial fields and
+      linked reversals. No Functions deployment or billing upgrade is required.
+- [x] Use consecutive month reviews and latest-month-first reopening. Allow
+      current open-month correction dates; reviewed closings reconcile with the
+      previous reviewed closing. Explain sequencing in the web review interface.
+- [x] Implement Borang-only contributions with rules-validated source snapshots:
+      actual author/assignment checks, scoped access, duplicate exclusion and
+      unchanged historical verification retained after transfers/deactivation.
+- [x] V2 validation passes: 11 focused policy/accounting/concurrency/license
+      cases, four critical browser flows, 70 existing root rules cases, 59 React
+      unit tests, six backend unit tests, TypeScript and Pages artifact preflight.
+      Browser fixtures clear demo Firestore so deliberately expired policy-test
+      licenses cannot leak into the web fixture. No production fixture cleanup.
+- [ ] Re-read production rules, publish only the focused rules file and tested
+      web artifact, then verify release and live assets. Leave Flutter unpublished.
+
+Firestore rules have a 1,000-expression evaluation limit. Reversal diagnostics
+exposed negative-zero values being serialized as floating-point values; normalize
+zero to integer cents before exact account-map validation. Equivalent schema and
+arithmetic checks were simplified while retaining explicit role/assignment checks.
+All valid posting/review/reversal cases now pass; invalid requests remain denied. One proposed duplicate-authorization removal
+was rejected by automatic approval review and was not applied. Do not deploy a
+failing or weakened rule set. No production financial data has been posted.
+
+Production policy re-read found a newer baseline, ruleset
+55fdc0a6-f566-4d6d-993f-1ad2d878465e (2026-11-29T07:38:50Z). Rebase the focused
+patch onto it, retaining its licensing helpers, billing subcollection, native
+church_ledger_entries policy and approval predicates. New web postings respect
+expired/cancelled license restrictions; reading/reviews/reversal corrections remain
+available. Pending onboarding cannot forge privileged role/roleTitle aliases.
+Account-cleanup extensions remain undeployed source while retaining Spark.

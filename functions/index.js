@@ -116,6 +116,4 @@ export const processAccountDeletion = onDocumentCreated({ document: 'account_del
 });
 
 // Church ledger and mission contributions are separate, authorized reporting domains.
-import { churchLedgerHandler, missionContributionsHandler } from './church-ledger.js';
-export const churchLedger = onCall({ region, timeoutSeconds: 60, maxInstances: 5 }, churchLedgerHandler);
-export const missionContributions = onCall({ region, timeoutSeconds: 60, maxInstances: 5 }, missionContributionsHandler);
+// Spark ledger v2 uses Firestore transactions/rules; the Cloud Functions prototype is not exported.

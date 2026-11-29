@@ -545,52 +545,78 @@ the initial coupling to report-browser filters; all snapshot/duplicate disclosur
 and read-only storage/permission boundaries above remain in force.
 
 
-## Web-first church ledger contract v1 — 2026-11-29
+## Web-first church ledger contract v2 (Spark) — 2026-11-29
 
-User-authorized policy: Mission contribution = verified submitted district-pastor
-Borang B only. It excludes ledger receipts, remittances and financial_reports.
-This supersedes previous mission financial-report rollups as official contribution
-totals; historical financial records remain intact/read-only in the new web UI.
+The user chose to retain Firebase Spark. The Functions v1 prototype was never
+published and is not exported. No billing upgrade, migration, release switch or
+new callable is required. Existing unrelated account services remain separate.
 
-Callable churchLedger in asia-southeast1 exclusively reads/posts/reverses journals,
-saves drafts and transitions periods under churches/{churchId}/ledger_entries,
-ledger_drafts, ledger_periods, ledger_events and ledger_meta/control. Values are
-integer MYR cents, date is a YYYY-MM-DD church business date and audit times are
-server timestamps. Journals have kind, amount, asset, fund, category, receipt
-breakdown, balanced debit/credit lines, revision/sequence, actor and reversal links.
-Cash/bank assets and tithe/offerings/other fund controls are separate dimensions.
-Opening adjustments, transfers, expenses and remittances do not create collections.
-Tithe funds permit remittances/corrections, not ordinary expenses. Posted records
-cannot be directly edited/deleted; server validates running asset/fund balances.
+Mission contributions include only submitted district-pastor Borang B. Ledger
+receipts, remittances and historical financial_reports never feed this total.
+Historical financial records remain intact and read-only in the web interface.
 
-Period states are open/submitted/returned/reviewed. Submit stores a statement and
-locks posting; district pastor review closes it or returns/reopens with a reason.
-Revisions prevent stale review, later locked periods protect earlier balances and
-all transitions retain audit events. District summaries stay separate from mission.
+The Spark adapter uses online Firestore transactions under churches/{churchId}:
+ledger_entries, ledger_drafts, ledger_periods, ledger_events and ledger_meta/control.
+SchemaVersion is 2, monetary values are integer MYR cents, business dates use
+YYYY-MM-DD, and audit times are server timestamps. Each immutable posting journal is its own audit record with an exact five-account delta (cash, bank, tithe, offerings, other), a receipt breakdown,
+kind/amount/category/reference, cloud receipt URL and attribution. Debit/credit
+journal lines are derived from the validated delta: positive assets debit, positive
+funds credit. Asset changes equal fund changes. Ordinary expenses cannot use tithe;
+remittances and corrections can. Transfers/openings do not create collection income.
 
-Callable missionContributions validates approved caller scope, submitted status,
-pastor author/assignment and source amounts. It excludes ambiguous duplicate
-pastor/month groups. Server-only borang_contribution_verifications stores a source
-fingerprint/verified-role/owner at successful verification. Unchanged verified
-historical records survive later reassignment; source edits require re-verification.
-Account cleanup anonymizes attribution and moves verification alongside renamed
-Borang IDs; this is not a balance migration or client-editable authority flag.
+Rules validate the entry, updated balance/control revision, period account delta atomically using getAfter. Current asset/fund balances cannot
+be negative. Idempotency uses immutable operation IDs and exact request signatures;
+old operations cannot be replayed through isolated control/period writes. Separate
+immutable ledger_events audit submit/review/return transitions. Posted
+financial fields cannot change or be deleted. A reversal must exactly negate its
+original and atomically add only reversedBy/reversedAt correction metadata to that
+original; one original cannot be reversed twice. Draft revision checks prevent
+stale saves/posts; posting removes its selected draft atomically.
 
-The new ledger/verification paths deny direct client writes. Approved profile
-assignments/roles are administrator-controlled in focused live-rule patch. Active
-approved exact userRole and actual church/district/profile assignment govern APIs;
-recorded directory owners override conflicting profile claims. No legacy admin/
-display flags grant API authority. Missing directory links can use existing approved
-profile assignments, which the focused rules now protect. Mission admins do not
-receive detailed church-ledger access; active Admin/Super Admin have read-only
-support access. The server-only church_ledger_release/config switch requires
-enabled=true and schemaVersion=1 after the backend and policy are ready.
+Periods are open/submitted/returned/reviewed. Submission locks posting. District
+pastors review consecutive months, including explicit zero-activity months.
+Review validates month closing balances against the prior reviewed month. Return
+requires a reason. Reopening reviewed months proceeds from the most recently
+reviewed month backwards. Alternatively corrections can be posted as dated
+reversals/replacements in a current open month. Dates within open months can arrive
+out of order: validation protects balances in posting order and reviewed month
+closings, rather than claiming to prohibit every temporary historical daily deficit.
+Opening entries precede ordinary postings; additional opening journals then require
+the original month to have been returned, with a correction reason. Reversals
+follow the ordinary open/returned period rules.
 
-Limits fail closed: 5,000 posted entries per church/full-history request and 100
-saved drafts; larger ledgers need a later archive/reporting implementation. Reports
-must never silently truncate. All receipt files remain externally cloud-hosted.
+Approved exact stored userRole and protected mission/church/district assignments
+control access. Explicit directory owners override conflicting profile claims;
+missing owner links may use the approved profile assignment. Treasurer posts only
+for assigned churches; district pastor views/reviews only assigned churches.
+Admin/Super Admin has read-only support access. Mission Admin has no new detailed
+ledger access. Existing display labels are not new ledger authority. The focused
+production policy protects approved profiles against self role/scope changes and
+removes treasurer Borang B and historical financial write access.
 
-Parallel Flutter church_ledger_entries uses timestamp dates, floating currency,
-mutable credit/debit records and financial_reports synchronization. The user chose
-to leave that native work unpublished and release the reviewed web ledger first.
-Do not treat those incompatible schemas as synchronized or migrate them implicitly.
+borang_contribution_verifications/{reportId} is a rules-validated source snapshot,
+not a client-asserted role flag. Rules read the actual submitted Borang parent,
+approved active district-pastor author and district/mission assignment; verification
+must match exact source contribution fields. Scoped leadership/pastors can request
+verification without gaining directory access to the author's private user record.
+Unchanged verified history survives later reassignment/deactivation; changed source
+fields require re-verification. Invalid/unverifiable forms have notices; duplicate
+verified pastor/month groups are excluded. Source financial forms are not rewritten.
+
+Full-history reporting refuses more than 5,000 posted entries per church or 5,000
+Borang forms in a reporting scope, pending archiving. Monthly/quarterly/yearly
+reports export PDF/CSV/Excel. All receipt documents are hosted externally with
+provider sharing permissions; no physical upload or donor data is introduced.
+Firestore read/write quotas still apply on Spark. Existing mission-license policy
+blocks new postings for expired/cancelled missions; reading, review and reversal
+corrections remain available. No license document means unaffected.
+
+Flutter's parallel church_ledger_entries implementation remains unpublished and
+unmodified. Its timestamp/floating-currency/mutable debit-credit model and
+financial_reports synchronization differ from this web contract. No native parity
+or implicit schema migration is claimed.
+
+Production baseline refreshed to ruleset 55fdc0a6-f566-4d6d-993f-1ad2d878465e
+(2026-11-29T07:38:50Z). Preserve its licensing, native ledger and other policies.
+Account-cleanup extensions remain source-only: Spark cannot deploy new Functions.
+No newly deployed account-deletion behavior is claimed for this release.

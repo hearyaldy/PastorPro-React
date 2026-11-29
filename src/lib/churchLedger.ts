@@ -1,11 +1,11 @@
-import { getFunctions, httpsCallable } from 'firebase/functions';
-import { db } from './firebase';
+import { sparkLedgerCall } from './sparkLedger';
+import { auth, db } from './firebase';
 import type { PrintableReport } from './pdfReport';
 export interface LedgerEntry { id: string; date: string; category?: string; kind: string; reversesKind?: string; reversedBy?: string; description: string; reference: string; receiptUrl?: string; asset: string; fund: string; amount: number; receipt: Record<string, number>; lines: { account: string; debit: number; credit: number }[]; createdAt: string; sequence: number }
 export interface LedgerPeriod { id: string; status: string; revision: number; note?: string; snapshot?: unknown }
-export interface LedgerData { drafts: { id: string; payload: Record<string, string>; revision: number }[]; entries: LedgerEntry[]; periods: LedgerPeriod[]; access: { treasurer: boolean; pastor: boolean; support: boolean } }
+export interface LedgerData { nextReviewMonth?: string; maxReviewedMonth?: string; drafts: { id: string; payload: Record<string, string>; revision: number }[]; entries: LedgerEntry[]; periods: LedgerPeriod[]; access: { treasurer: boolean; pastor: boolean; support: boolean } }
 export const money = (cents: number) => `RM ${(cents / 100).toFixed(2)}`;
-export const ledgerCall = async <T,>(input: Record<string, unknown>, name = 'churchLedger') => (await httpsCallable<Record<string, unknown>, T>(getFunctions(db.app, 'asia-southeast1'), name)(input)).data;
+export const ledgerCall = async <T,>(input: Record<string, unknown>, name = 'churchLedger'): Promise<T> => { if (!auth.currentUser) throw new Error('Sign in before opening church accounts.'); return await sparkLedgerCall(db, auth.currentUser.uid, input, name) as T; };
 export function ledgerTotals(entries: LedgerEntry[], start: string, end: string) {
   const opening: Record<string, number> = {}, closing: Record<string, number> = {};
   const movements = { tithe: 0, offerings: 0, other: 0, expenses: 0, remittances: 0, transfers: 0, opening: 0 };

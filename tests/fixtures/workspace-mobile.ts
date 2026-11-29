@@ -22,8 +22,6 @@ window.fetch = (input, init) => {
 const { auth, db } = await import('../../src/lib/firebase');
 connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
 connectFirestoreEmulator(db, '127.0.0.1', 8088);
-const { getFunctions, connectFunctionsEmulator } = await import('firebase/functions');
-connectFunctionsEmulator(getFunctions(db.app, 'asia-southeast1'), '127.0.0.1', 5008);
 const role = new URLSearchParams(location.search).get('role') || 'super';
 if (!['super', 'pastor', 'union', 'treasurer', 'unassigned', 'mission-admin', 'guest'].includes(role)) throw new Error('Unknown fixture account');
 if (role !== 'guest') await signInWithEmailAndPassword(auth, `${role}@mobile.example.com`, 'Demo-mobile-only-123');

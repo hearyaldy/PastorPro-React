@@ -20,6 +20,8 @@ test('approved users cannot forge roles/assignments and ordinary profile edits s
  await assertSucceeds(updateDoc(doc(db('t'),'users/t'),{displayName:'Treasurer Updated'}));
  await assertSucceeds(updateDoc(doc(db('pending'),'users/pending'),{userRole:'districtPastor',mission:'m',district:'d'}));
  await assertFails(updateDoc(doc(db('pending'),'users/pending'),{userRole:'missionAdmin'}));
+ await assertFails(updateDoc(doc(db('pending'),'users/pending'),{userRole:'districtPastor',role:'Admin'}));
+ await assertFails(updateDoc(doc(db('pending'),'users/pending'),{userRole:'churchTreasurer',roleTitle:'Mission President'}));
  await assertSucceeds(updateDoc(doc(db('a'),'users/t'),{churchId:'reassigned'}));
 });
 test('direct ledger writes cannot bypass balanced posting/review service',async()=>{

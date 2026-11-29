@@ -16,6 +16,9 @@ async function seed(path: string, data: Record<string, unknown>) {
 }
 before(async () => {
   assert.ok(process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_AUTH_EMULATOR_HOST, 'Run through the demo emulator command');
+  // Every browser run owns its demo fixtures, including licenses left by policy tests.
+  const cleared = await fetch(`http://127.0.0.1:8088/emulator/v1/projects/${project}/databases/(default)/documents`, { method: 'DELETE' });
+  assert.ok(cleared.ok, 'Clear demo Firestore fixtures');
   let pastorAccount = '', treasurerAccount = '';
   for (const role of ['super', 'pastor', 'union', 'treasurer', 'unassigned', 'mission-admin']) {
     const created = await fetch(`http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-mobile-fixture-key`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: `${role}@mobile.example.com`, password: 'Demo-mobile-only-123', returnSecureToken: true }) });
@@ -27,7 +30,6 @@ before(async () => {
     await seed(`users/${account.localId}`, { uid: account.localId, email: `${role}@mobile.example.com`, displayName: `${role} Mobile Tester`, userRole: role === 'super' ? 'superAdmin' : role === 'mission-admin' ? 'missionAdmin' : role === 'union' ? 'unionMAUM' : role === 'treasurer' ? 'churchTreasurer' : role === 'unassigned' ? 'user' : 'districtPastor', role: 'user', isAdmin: role === 'super', unionId: 'u', missionId: 'm', mission: 'm', districtId: role === 'unassigned' ? '' : 'd', district: role === 'unassigned' ? '' : 'd', regionId: 'r', churchId: role === 'unassigned' ? '' : 'c', isActive: true, isApproved: true, approvalStatus: 'approved', onboardingCompleted: true });
     if (role === 'pastor') await seed('borang_b_reports/mobile-report', { ...emptyBorangB(), id: 'mobile-report', userId: account.localId, userName: 'pastor Mobile Tester', missionId: 'm', districtId: 'd', churchId: 'c', month: '2026-11-01T00:00:00.000', status: 'draft', membersEnd: 120, bibleStudies: 4, baptisms: 3, createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z' });
   }
-  await seed('church_ledger_release/config', { enabled: true, schemaVersion: 1 });
   await seed('unions/u', { name: 'Sample Union', code: 'SU', isActive: true });
   await seed('missions/m', { name: 'Sample Mission', code: 'SM', unionId: 'u', isActive: true });
   await seed('regions/r', { name: 'Sample Region', missionId: 'm', isActive: true });
@@ -534,7 +536,7 @@ test('Borang B total summary prints every submitted statistics section and exclu
 });
 
 test('church ledger treasurer posting and pastor review keep mission totals Borang-only', { timeout: 90000 }, async () => {
- for (const collection of ['ledger_entries','ledger_periods','ledger_meta','ledger_events','ledger_drafts']) {
+ for (const collection of ['ledger_entries','ledger_periods','ledger_meta','ledger_events','ledger_drafts','ledger_reversals']) {
   const endpoint = `http://127.0.0.1:8088/v1/projects/${project}/databases/(default)/documents/churches/c/${collection}`;
   const response = await fetch(endpoint, { headers: { Authorization: 'Bearer owner' } }); const data = await response.json();
   for (const document of data.documents || []) { assert.ok(document.name.startsWith(`projects/${project}/`)); await fetch(`http://127.0.0.1:8088/v1/${document.name}`, { method: 'DELETE', headers: { Authorization: 'Bearer owner' } }); }
