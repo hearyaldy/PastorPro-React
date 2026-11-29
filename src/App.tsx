@@ -206,7 +206,7 @@ function WorkspaceRouter() {
           {authError}
         </div>
       )}
-      {route === 'overview' && (profile?.userRole === 'church_treasurer' ? <ChurchLedgerPage /> : profile?.userRole === 'union_maum' ? <MyMinistryPage onNavigate={navigate} onReportNavigate={(next, context) => navigate(next, context)} /> : <DashboardOverview onNavigate={navigate} />)}
+      {route === 'overview' && (profile?.userRole === 'union_maum' ? <MyMinistryPage onNavigate={navigate} onReportNavigate={(next, context) => navigate(next, context)} /> : <DashboardOverview onNavigate={navigate} />)}
       {(route === 'my-mission' || route === 'my-ministry') && profile.userRole !== 'church_treasurer' && <MyMinistryPage onNavigate={navigate} onReportNavigate={(next, context) => { navigate(next, context); }} />}
       {route === 'activities' && profile.userRole !== 'church_treasurer' && <ActivitiesPage />}
       {route === 'borang-b' && profile.userRole !== 'church_treasurer' && <BorangBPage initialContext={reportContext} />}

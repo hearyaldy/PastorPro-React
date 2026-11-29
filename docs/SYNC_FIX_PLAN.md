@@ -202,6 +202,35 @@ for that phase are verified. Reopen a completed phase if a regression is found.
 
 ## Change log
 
+- 2026-11-29: Repointed the React Church Ledger page from its just-shipped
+  schemaVersion-2 contract onto Flutter's actual `church_ledger_entries`/
+  `financial_reports` contract, per the user's explicit decision, so a
+  transaction added in either app now shows in both. Added
+  `src/lib/churchLedgerEntries.ts` (reader, writer, best-effort financial_reports
+  sync, finalize/unlock) and rewrote `src/pages/ChurchLedgerPage.tsx` to match
+  Flutter's fields (date/type/category/amount/note; no cash/bank dimension).
+  The schemaVersion-2 code/rules (`sparkLedger.ts`'s ledger path, `firebase/
+  church-ledger/*`) are preserved and benched, not deleted; Mission
+  Contributions is unaffected. Discovered and fixed, locally only, two
+  previously-undiscovered production rules bugs that unconditionally blocked
+  any non-admin `church_ledger_entries` write and the matching financial_reports
+  sync (broken `timestamp.year`/`.month` property access in `monthIsFinalized`,
+  and a `createdAt`/`updatedAt`/non-null-string mismatch against the canonical
+  financial_reports validator) in both `firestore.rules` and `firebase/
+  church-ledger/firestore.rules`; not deployed. Also fixed an unrelated
+  pre-existing bug in the Overview page that substituted the Church Ledger page
+  for the treasurer role instead of showing Overview, and added a treasurer-only
+  financial summary (income/expense/net and recent transactions) to Overview,
+  per the user's follow-up requests in the same session.
+  Verification: 78/78 root rules tests (7 new), 11/11 Spark-ledger-config rules
+  tests, 5/6 Borang compatibility tests (1 pre-existing unrelated skip), 63/63
+  unit tests (8 new), TypeScript and production build pass. No production
+  Firestore access, migration, rules deployment, or Flutter changes. Remaining
+  gaps (no cash/bank tracking in this schema; treasurer-triggered finalize/
+  unlock still denied by rules design, admin/mission-admin only; two pre-existing,
+  unrelated field-naming/status-convention mismatches in the manual financial
+  editor) are recorded in `SYNC_DATA_CONTRACT.md`'s matching checkpoint.
+
 - 2026-11-29: Implemented the user's collection-only scope decision. Removed FAM
   web entry points, mixed ledger editor, expense/balance summaries and FAM export
   dependency while preserving stored records. Unified ledger and ministry

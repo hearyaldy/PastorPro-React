@@ -237,6 +237,26 @@ service cloud.firestore {
         get(/databases/$(database)/documents/churches/$(churchId)).data.districtId == userDistrictId();
     }
 
+    // Timestamp.year/.month property access evaluates to a type error in
+    // this ruleset's evaluator ("Received: [timestamp] Expected: [map,path]")
+    // for ANY timestamp, including request.time, confirmed by direct probing
+    // — not specific to client-supplied values. .toMillis() works, so this
+    // reimplements the same extraction via Howard Hinnant's civil_from_days
+    // algorithm (verified against leap years, 1900/2000/2024, and month/year
+    // boundaries) instead of the broken property accessors.
+    function civilYearMonth(ts) {
+      let days = ts.toMillis() / 86400000;
+      let z = days + 719468;
+      let era = z / 146097;
+      let doe = z - era * 146097;
+      let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+      let y = yoe + era * 400;
+      let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+      let mp = (5 * doy + 2) / 153;
+      let m = mp + (mp < 10 ? 3 : -9);
+      return {'year': y + (m <= 2 ? 1 : 0), 'month': m};
+    }
+
     // A church ledger entry's month is "finalized" once the treasurer has
     // locked it via the synced financial_reports doc's status. church_ledger_entries
     // has no missionId/status field of its own — the lock lives on the
@@ -244,9 +264,10 @@ service cloud.firestore {
     // identified by the same '${churchId}_${year}_${month}' id scheme
     // financial_report_service.dart uses.
     function monthIsFinalized(churchId, date) {
+      let ym = civilYearMonth(date);
       return churchExists(churchId) &&
-        exists(/databases/$(database)/documents/financial_reports/$(churchId + '_' + string(date.year) + '_' + string(date.month))) &&
-        get(/databases/$(database)/documents/financial_reports/$(churchId + '_' + string(date.year) + '_' + string(date.month))).data.status == 'submitted';
+        exists(/databases/$(database)/documents/financial_reports/$(churchId + '_' + string(ym.year) + '_' + string(ym.month))) &&
+        get(/databases/$(database)/documents/financial_reports/$(churchId + '_' + string(ym.year) + '_' + string(ym.month))).data.status == 'submitted';
     }
 
     function isLedgerTreasurer() { return isAuthenticated() && currentUserData().get('userRole', 'user') in ['churchTreasurer', 'church_treasurer']; }

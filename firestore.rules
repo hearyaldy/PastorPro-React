@@ -670,6 +670,258 @@ service cloud.firestore {
     // -------------------------------------------------------------------------
 
     // Test connection doc
+
+    // -------------------------------------------------------------------------
+    // Flutter compatibility helpers (self-contained dependency closure for
+    // church_ledger_entries / mission_licenses billing subcollection / the
+    // emailDomains pre-auth override below). isAdmin()/isMissionAdmin()/
+    // isSuperAdmin() are NOT redefined here -- this file's own versions above
+    // are reused as-is. Everything else is kept verbatim from the Flutter
+    // app's firestore.rules so behavior already verified there is unchanged.
+    // -------------------------------------------------------------------------
+    // Helper function to check if user is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function currentUserData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    // True unless the caller's own user doc has isApproved explicitly set to
+    // false (only a pending Google sign-in account, awaiting admin review).
+    // Defaults to true so legacy docs without the field are unaffected.
+    function isApprovedUser() {
+      return isAuthenticated() && currentUserData().get('isApproved', true) == true;
+    }
+
+    // Helper function to check if user is a Mission President
+    function isMissionPresident() {
+      return isAuthenticated() &&
+             (currentUserData().role == 'Mission President' ||
+              currentUserData().roleTitle == 'Mission President' ||
+              currentUserData().userRole == 'missionPresident');
+    }
+
+    // Helper function to check if user is accessing their own document
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Helper function to check if user belongs to a specific mission
+    function isMissionMember(missionName) {
+      return isAuthenticated() &&
+             currentUserData().mission == missionName;
+    }
+
+    // Helper function to check if user is a Ministerial Secretary
+    function isMinisterialSecretary() {
+      return isAuthenticated() &&
+             (currentUserData().userRole == 'ministerialSecretary' ||
+              currentUserData().role in ['ministerialSecretary', 'Ministerial Secretary']);
+    }
+
+    // Helper function to check if user is an Officer
+    function isOfficer() {
+      return isAuthenticated() &&
+             (currentUserData().userRole == 'officer' ||
+              currentUserData().role in ['officer', 'Officer']);
+    }
+
+    // Helper function to check if user is a Director
+    function isDirector() {
+      return isAuthenticated() &&
+             (currentUserData().userRole == 'director' ||
+              currentUserData().role in ['director', 'Director']);
+    }
+
+    // Helper function to check if user is a District Pastor
+    function isDistrictPastor() {
+      return isAuthenticated() &&
+             (currentUserData().role == 'District Pastor' ||
+              currentUserData().roleTitle == 'District Pastor' ||
+              currentUserData().roleTitle == 'Pastor' ||
+              currentUserData().userRole == 'districtPastor');
+    }
+
+    // Helper function to check if user is a Church Treasurer
+    function isChurchTreasurer() {
+      return isAuthenticated() &&
+             (currentUserData().role == 'Church Treasurer' ||
+              currentUserData().role == 'Church Treasure' ||
+              currentUserData().roleTitle == 'Church Treasurer' ||
+              currentUserData().roleTitle == 'Church Treasure' ||
+              currentUserData().userRole == 'churchTreasurer');
+    }
+
+    // Helper functions to get current user's district and mission IDs
+    // .get(key, null) instead of dot-notation: dot access throws when the
+    // key is absent from the user doc, which would deny every rule that
+    // calls these (e.g. isUserChurch() for a treasurer whose doc has no
+    // churchId field), not just return null as the ternary here intends.
+    function userDistrictId() {
+      return isAuthenticated()
+        ? currentUserData().get('district', null)
+        : null;
+    }
+
+    function userMissionId() {
+      return isAuthenticated()
+        ? currentUserData().get('mission', null)
+        : null;
+    }
+
+    function userChurchId() {
+      return isAuthenticated()
+        ? currentUserData().get('churchId', null)
+        : null;
+    }
+
+    function userChurchIds() {
+      return isAuthenticated() && currentUserData().get('churchIds', null) is list
+        ? currentUserData().get('churchIds', [])
+        : [];
+    }
+
+    function isUserChurch(churchId) {
+      return churchId == userChurchId() ||
+        userChurchIds().hasAny([churchId]);
+    }
+
+    function churchExists(churchId) {
+      return churchId is string &&
+        exists(/databases/$(database)/documents/churches/$(churchId));
+    }
+
+    function churchData(churchId) {
+      return get(/databases/$(database)/documents/churches/$(churchId)).data;
+    }
+
+    function reportMatchesChurch(report) {
+      return churchExists(report.churchId) &&
+        churchData(report.churchId).districtId == report.districtId &&
+        churchData(report.churchId).missionId == report.missionId;
+    }
+
+    function isTreasurerForChurch(churchId) {
+      return churchExists(churchId) &&
+        churchData(churchId).treasurerId == request.auth.uid;
+    }
+
+    function canWriteFinancialReport(report) {
+      return isApprovedUser() && (isAdmin() ||
+        (isMissionAdmin() && report.missionId == userMissionId()) ||
+        (isDistrictPastor() && reportMatchesChurch(report) &&
+          (report.districtId == userDistrictId() ||
+           isUserMissionValue(report.missionId))) ||
+        (isChurchTreasurer() &&
+          (isUserChurch(report.churchId) || isTreasurerForChurch(report.churchId))));
+    }
+
+    function canSubmitOwnFinancialReport(report) {
+      return isApprovedUser() && request.auth.uid == report.submittedBy && (
+        isChurchTreasurer() ||
+        (isDistrictPastor() && report.districtId == userDistrictId()) ||
+        // Fallback: user whose district field is set and matches the report district.
+        // Covers accounts whose onboarding write was blocked and role fields are still
+        // at their registration defaults.
+        (currentUserData().district != null &&
+         currentUserData().district == report.districtId) ||
+        // Fallback: treasurer whose churchId field matches the report church.
+        (currentUserData().churchId != null &&
+         currentUserData().churchId == report.churchId) ||
+        canWriteFinancialReport(report)
+      );
+    }
+
+    function isMissionLevelReporter() {
+      return isMinisterialSecretary() || isOfficer() || isDirector();
+    }
+
+    function isMissionScopedAdmin(missionId) {
+      return isAdmin() ||
+        (isMissionAdmin() && missionId == userMissionId());
+    }
+
+    function isUserMissionValue(missionValue) {
+      return missionValue == userMissionId() ||
+        (exists(/databases/$(database)/documents/missions/$(userMissionId())) &&
+          get(/databases/$(database)/documents/missions/$(userMissionId())).data.name == missionValue);
+    }
+
+    function canManageMissionValue(missionValue) {
+      return isAdmin() ||
+        (isMissionAdmin() && isUserMissionValue(missionValue));
+    }
+
+    // Phase 2 license gating — mirrors the client-side check in
+    // lib/utils/license_gate.dart so a blocked write is rejected here even
+    // if the UI gate is bypassed. A mission with no license document at all
+    // is unaffected, matching Phase 1's "no doc = unaffected" rule.
+    function missionLicenseDoc(missionId) {
+      return get(/databases/$(database)/documents/mission_licenses/$(missionId)).data;
+    }
+
+    function missionLicenseBlocksCreate(missionId) {
+      return missionId != null &&
+        exists(/databases/$(database)/documents/mission_licenses/$(missionId)) &&
+        missionLicenseDoc(missionId).status in ['expired', 'cancelled'];
+    }
+
+    function missionHasPremium(missionId) {
+      return missionId != null &&
+        exists(/databases/$(database)/documents/mission_licenses/$(missionId)) &&
+        missionLicenseDoc(missionId).plan == 'premium' &&
+        missionLicenseDoc(missionId).status in ['trial', 'active'];
+    }
+
+    function isDistrictScopedPastor(districtId) {
+      return isDistrictPastor() && districtId == userDistrictId();
+    }
+
+    // Returns true when a church (by ID) belongs to the current district pastor's district.
+    // Used so district pastors can query financial_reports by churchId even when the
+    // report's districtId field is null (older submissions without districtId set).
+    function isChurchInUserDistrict(churchId) {
+      return isDistrictPastor() &&
+        churchId != null &&
+        exists(/databases/$(database)/documents/churches/$(churchId)) &&
+        get(/databases/$(database)/documents/churches/$(churchId)).data.districtId == userDistrictId();
+    }
+
+    // Timestamp.year/.month property access evaluates to a type error in
+    // this ruleset's evaluator ("Received: [timestamp] Expected: [map,path]")
+    // for ANY timestamp, including request.time, confirmed by direct probing
+    // — not specific to client-supplied values. .toMillis() works, so this
+    // reimplements the same extraction via Howard Hinnant's civil_from_days
+    // algorithm (verified against leap years, 1900/2000/2024, and month/year
+    // boundaries) instead of the broken property accessors.
+    function civilYearMonth(ts) {
+      let days = ts.toMillis() / 86400000;
+      let z = days + 719468;
+      let era = z / 146097;
+      let doe = z - era * 146097;
+      let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+      let y = yoe + era * 400;
+      let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+      let mp = (5 * doy + 2) / 153;
+      let m = mp + (mp < 10 ? 3 : -9);
+      return {'year': y + (m <= 2 ? 1 : 0), 'month': m};
+    }
+
+    // A church ledger entry's month is "finalized" once the treasurer has
+    // locked it via the synced financial_reports doc's status. church_ledger_entries
+    // has no missionId/status field of its own — the lock lives on the
+    // financial_reports doc it syncs into (see ledger_financial_report_sync.dart),
+    // identified by the same '${churchId}_${year}_${month}' id scheme
+    // financial_report_service.dart uses.
+    function monthIsFinalized(churchId, date) {
+      let ym = civilYearMonth(date);
+      return churchExists(churchId) &&
+        exists(/databases/$(database)/documents/financial_reports/$(churchId + '_' + string(ym.year) + '_' + string(ym.month))) &&
+        get(/databases/$(database)/documents/financial_reports/$(churchId + '_' + string(ym.year) + '_' + string(ym.month))).data.status == 'submitted';
+    }
+
     match /test/{docId} {
       allow get: if isValidId(docId) && isSignedIn();
     }
@@ -1081,6 +1333,60 @@ service cloud.firestore {
       allow delete: if isValidId(reportId) && isAdmin();
     }
 
+    // Church treasurer ledger: Sabbath-by-Sabbath debit/credit entries.
+    // Deliberately no isMissionAdmin()/isMissionPresident()/isMinisterialSecretary()/
+    // isOfficer()/isDirector() clause anywhere in this block — mission-level
+    // roles must never read ledger detail, only the derived monthly tithe/
+    // offerings total synced into financial_reports above. District pastor
+    // access is read-only (no write branch), matching district-level
+    // visibility without edit rights.
+    match /church_ledger_entries/{entryId} {
+      // isChurchTreasurer()/isUserChurch()/isTreasurerForChurch() are
+      // independent OR'd conditions here, deliberately NOT nested as
+      // isChurchTreasurer() && (...) — some treasurer accounts in this
+      // project only have the legacy isChurchTreasurer==true boolean flag
+      // set (no userRole/role/roleTitle string value), which is exactly
+      // what isChurchTreasurer() checks for and nothing else, so AND-ing
+      // it in front of the churchId match denies them even when their
+      // churchId correctly matches. canSubmitOwnFinancialReport (the
+      // working precedent for financial_reports) treats its churchId-match
+      // fallback the same way: as its own top-level OR branch, never
+      // gated behind isChurchTreasurer() being independently true.
+      allow read: if isAuthenticated() &&
+                     (isAdmin() ||
+                      isUserChurch(resource.data.churchId) ||
+                      isChurchTreasurer() ||
+                      (isDistrictPastor() && (
+                        resource.data.districtId == userDistrictId() ||
+                        isChurchInUserDistrict(resource.data.churchId)
+                      )) ||
+                      resource.data.submittedBy == request.auth.uid);
+
+      allow create: if isAuthenticated() && isApprovedUser() &&
+                     request.resource.data.submittedBy == request.auth.uid &&
+                     (isAdmin() ||
+                      isUserChurch(request.resource.data.churchId) ||
+                      isChurchTreasurer() ||
+                      isTreasurerForChurch(request.resource.data.churchId)) &&
+                     (isAdmin() || !monthIsFinalized(request.resource.data.churchId, request.resource.data.date)) &&
+                     (isAdmin() || !churchExists(request.resource.data.churchId) ||
+                      !missionLicenseBlocksCreate(churchData(request.resource.data.churchId).get('missionId', null)));
+
+      allow update: if isAuthenticated() &&
+                     // Ownership (submittedBy == uid, enforced at create time)
+                     // is sufficient on its own here — no role check needed,
+                     // for the same reason the create rule above doesn't
+                     // gate the churchId-match branch behind isChurchTreasurer().
+                     (isAdmin() || request.auth.uid == resource.data.submittedBy) &&
+                     request.resource.data.submittedBy == resource.data.submittedBy &&
+                     (isAdmin() || !monthIsFinalized(resource.data.churchId, resource.data.date));
+
+      allow delete: if isAdmin() ||
+                     (request.auth.uid == resource.data.submittedBy &&
+                      !monthIsFinalized(resource.data.churchId, resource.data.date));
+    }
+
+
     // Borang B Monthly Pastoral Reports
     match /borang_b_reports/{reportId} {
       allow read: if !hasRole(callerDoc(), ['churchTreasurer', 'church_treasurer']) && isUnionReaderFor(resource.data.get('missionId', resource.data.get('mission', '')));
@@ -1270,6 +1576,10 @@ service cloud.firestore {
       allow create: if isSuperAdmin() && exists(/databases/$(database)/documents/missions/$(missionId)) && validMissionLicense(incoming()) && incoming().keys().hasOnly(licenseKeys());
       allow update: if isSuperAdmin() && exists(/databases/$(database)/documents/missions/$(missionId)) && validMissionLicense(incoming()) && incoming().diff(existing()).affectedKeys().hasOnly(licenseKeys());
       allow delete: if false;
+      match /billing/{billingDocId} {
+        allow read: if isAdmin();
+        allow create, update, delete: if isSuperAdmin();
+      }
     }
 
     // Onboarding Location Requests
@@ -1300,6 +1610,12 @@ service cloud.firestore {
       allow update: if isValidId(settingId) && isAdmin() && isValidSetting(incoming()) &&
         incoming().updatedAt == request.time;
       allow delete: if isValidId(settingId) && isSuperAdmin();
+    }
+
+    // Email domain allowlist — must be readable before account creation (unauthenticated)
+    match /settings/emailDomains {
+      allow read: if true;
+      allow write: if isAdmin();
     }
 
     // Admin Activity Audit Log (Append-only)

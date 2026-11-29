@@ -620,3 +620,80 @@ Production baseline refreshed to ruleset 55fdc0a6-f566-4d6d-993f-1ad2d878465e
 (2026-11-29T07:38:50Z). Preserve its licensing, native ledger and other policies.
 Account-cleanup extensions remain source-only: Spark cannot deploy new Functions.
 No newly deployed account-deletion behavior is claimed for this release.
+
+## Church Ledger page repointed onto Flutter's church_ledger_entries — 2026-11-29
+
+User decision: show a transaction added in Flutter in React and let React add to
+the same record. The user chose to repoint the existing "Church Ledger" page onto
+Flutter's actual `church_ledger_entries`/`financial_reports` contract described
+above, rather than keep the schemaVersion-2 contract as the only active ledger UI.
+The schemaVersion-2 code and rules (`src/lib/sparkLedger.ts`'s ledger path,
+`churches/{id}/ledger_entries`/`ledger_meta`/`ledger_periods`/`ledger_events`/
+`ledger_drafts`, `firebase/church-ledger/*`) are preserved, unwired from any page,
+and benched pending a separate explicit decision. Mission Contributions
+(`sparkContributions`, Borang-B-only) is unrelated and unchanged.
+
+New module `src/lib/churchLedgerEntries.ts` reads/writes `church_ledger_entries`
+and recomputes the matching `financial_reports` doc exactly as
+`ledger_financial_report_sync.dart` does: plain mutable entries, double RM
+amounts (not cents), `credit`/`debit` type, the fixed nine-category enum, no
+cash/bank account dimension (not part of this shared schema), and the same
+`${churchId}_${year}_${month}` (unpadded) report id. `customFinanceTypes` uses
+Flutter's own `name` key. The entry write and the financial_reports sync are two
+separate operations, not a batch — batching them made every treasurer post fail
+outright, because the deployed rules let a treasurer write
+`church_ledger_entries` but never `financial_reports` directly (its create/update
+rules explicitly exclude the `churchTreasurer` role everywhere). The sync is
+best-effort and swallows a permission failure, exactly mirroring Flutter's own
+try/catch around the same sync; the primary entry write never depends on it.
+
+Two production rules bugs discovered and fixed locally (not deployed) in this
+pass, affecting both `firestore.rules` and `firebase/church-ledger/firestore.rules`:
+
+- `monthIsFinalized(churchId, date)`'s `date.year`/`date.month` timestamp
+  property access evaluates to a type error in this ruleset's evaluator
+  ("Received: [timestamp] Expected: [map,path]") for any timestamp, including
+  `request.time` — confirmed by direct probing, not specific to client-supplied
+  values. This unconditionally denied every non-admin `church_ledger_entries`
+  write whenever the referenced church exists (i.e. always in practice), for
+  both Flutter and any React client, regardless of finalized status. Fixed with
+  a `civilYearMonth(ts)` helper using `.toMillis()` plus Howard Hinnant's
+  `civil_from_days` algorithm (verified against leap years, 1900/2000/2024, and
+  month/year boundaries) in place of the broken property accessors.
+- The `financial_reports` canonical create/update rules require
+  `incoming().createdAt == request.time` (create) and
+  `incoming().updatedAt == request.time` (both), and
+  `notes`/`receiptNumberFrom`/`receiptNumberTo` as non-null strings and
+  `editedBy == request.auth.uid` — stricter than Flutter's own nullable model
+  fields and client-clock timestamps. The new sync writer and
+  `finalizeLedgerMonth`/`unlockLedgerMonth` use `serverTimestamp()` and
+  non-null string defaults to satisfy this; Flutter's own writer, if it is ever
+  exercised as a non-admin role, would need the same adjustment to succeed
+  against these rules.
+
+Remaining, explicitly out of scope for this pass:
+
+- No cash/bank account balance tracking in this shared schema — a real
+  capability loss versus the schemaVersion-2 contract, accepted by the user's
+  decision.
+- React's "Church Ledger" page now exposes a delete action; Flutter's own UI
+  still has none (its service method has zero call sites), though the rules
+  already permit owner/admin delete. Net-new capability, not a contract change.
+- Finalize/Unlock in the new UI only reliably works for admin/mission-admin
+  today, since a plain `churchTreasurer`-role account cannot write
+  `financial_reports` at all under the current rules (confirmed above); a
+  treasurer-triggered finalize/unlock is rejected with a clear error rather than
+  silently mis-behaving.
+- The pre-existing, unrelated `label`-vs-`name` `customFinanceTypes` key
+  mismatch in `financialStorage.ts`'s manual canonical editor, and the
+  `financial_reports.status` split between this feature's `'submitted'`-is-locked
+  convention and the manual editor's separate `'verified'` convention, are both
+  pre-existing and untouched here.
+
+New tests: `tests/unit/churchLedgerEntries.test.ts` (8 unit, including the fixed
+float-drift bug in category totals) and `tests/churchLedgerEntries.rules.test.ts`
+(7 emulator tests against root `firestore.rules`, added to `npm run test:rules`).
+Full verification: 78/78 root rules tests, 11/11 Spark-ledger-config rules tests,
+5/6 Borang compatibility tests (1 pre-existing unrelated skip), 63/63 unit tests,
+TypeScript and production build all pass. No production Firestore access,
+migration, rules deployment, or Flutter changes were made.

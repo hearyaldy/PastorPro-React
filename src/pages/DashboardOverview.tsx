@@ -8,7 +8,8 @@ import type { PrintableReport } from '../lib/pdfReport';
 import { readAppointment, readTodo } from '../lib/scheduleViews';
 import { readBorangB } from '../lib/borangB';
 import { readActivity } from '../lib/activities';
-import { useEffect, useState } from 'react';
+import { ledgerEntryTotals, moneyRM, readChurchLedgerEntries, type ChurchLedgerEntry } from '../lib/churchLedgerEntries';
+import { useEffect, useMemo, useState } from 'react';
 import {
   collection,
   limit,
@@ -26,6 +27,7 @@ import {
   FolderKanban,
   Printer,
   Sparkles,
+  Wallet,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useMission } from '../contexts/MissionContext';
@@ -72,6 +74,20 @@ export function DashboardOverview({
   const now = new Date();
   const currentYear = now.getFullYear();
   const currentMonth = now.getMonth() + 1;
+
+  const isTreasurer = profile?.userRole === 'church_treasurer';
+  const treasurerChurch = useMemo(() => isTreasurer ? churches.find(church => church.treasurerId === profile?.uid || (!church.treasurerId && church.id === profile?.churchId)) : undefined, [isTreasurer, churches, profile?.uid, profile?.churchId]);
+  const [ledgerEntries, setLedgerEntries] = useState<ChurchLedgerEntry[] | null>(null);
+  const [ledgerError, setLedgerError] = useState('');
+  useEffect(() => {
+    if (!treasurerChurch) { setLedgerEntries(null); return; }
+    let current = true;
+    void readChurchLedgerEntries(db, treasurerChurch.id).then(data => { if (current) setLedgerEntries(data); }).catch(() => { if (current) setLedgerError('Unable to load recent church ledger transactions.'); });
+    return () => { current = false; };
+  }, [treasurerChurch]);
+  const monthStart = `${currentYear}-${String(currentMonth).padStart(2, '0')}-01`, monthEnd = new Date(currentYear, currentMonth, 0).toISOString().slice(0, 10);
+  const ledgerTotals = ledgerEntryTotals(ledgerEntries || [], monthStart, monthEnd);
+  const recentLedgerEntries = [...(ledgerEntries || [])].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5);
 
   useEffect(() => {
     if (!profile) return;
@@ -204,20 +220,32 @@ export function DashboardOverview({
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => onNavigate('activities')}
-            className="px-3.5 py-2 text-xs font-medium rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] transition-colors whitespace-nowrap"
-          >
-            Log Activity
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('borang-b')}
-            className="px-3.5 py-2 text-xs font-medium rounded-lg bg-[var(--accent-primary)] text-white hover:bg-[var(--accent-hover)] transition-colors whitespace-nowrap"
-          >
-            Open {MONTHS[currentMonth - 1]} Borang B
-          </button>
+          {isTreasurer ? (
+            <button
+              type="button"
+              onClick={() => onNavigate('church-ledger')}
+              className="px-3.5 py-2 text-xs font-medium rounded-lg bg-[var(--accent-primary)] text-white hover:bg-[var(--accent-hover)] transition-colors whitespace-nowrap"
+            >
+              Open Church Ledger
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => onNavigate('activities')}
+                className="px-3.5 py-2 text-xs font-medium rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] transition-colors whitespace-nowrap"
+              >
+                Log Activity
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('borang-b')}
+                className="px-3.5 py-2 text-xs font-medium rounded-lg bg-[var(--accent-primary)] text-white hover:bg-[var(--accent-hover)] transition-colors whitespace-nowrap"
+              >
+                Open {MONTHS[currentMonth - 1]} Borang B
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -242,6 +270,65 @@ export function DashboardOverview({
         </div>
       )}
 
+      {isTreasurer ? (
+      <div className="space-y-6">
+        <div className="flex items-center justify-between gap-3">
+          <h3 className="font-semibold">Church Ledger Overview · {MONTHS[currentMonth - 1]} {currentYear}</h3>
+        </div>
+        {!treasurerChurch && <p className="text-sm text-[var(--text-secondary)]">No assigned church is available. Ask your administrator to link your account as the church treasurer in the church directory.</p>}
+        {ledgerError && <p role="alert" className="admin-error">{ledgerError}</p>}
+        {treasurerChurch && <>
+          <StatisticsCards items={[
+            { label: 'Income this month', value: moneyRM(ledgerTotals.totalIncome), icon: 'check', color: 'green' },
+            { label: 'Expense this month', value: moneyRM(ledgerTotals.totalExpense), icon: 'activity', color: 'orange' },
+            { label: 'Net this month', value: moneyRM(ledgerTotals.net), icon: 'calendar', color: 'blue' },
+          ]} />
+          <div className="border border-[var(--border-hairline)] rounded-xl bg-[var(--bg-surface)] overflow-hidden">
+            <div className="px-5 py-4 border-b border-[var(--border-hairline)] flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Wallet className="w-4 h-4 text-[var(--accent-primary)]" />
+                <h3 className="text-sm font-semibold">Recent Transactions · {treasurerChurch.name}</h3>
+              </div>
+              <button type="button" onClick={() => onNavigate('church-ledger')} className="text-xs font-medium text-[var(--accent-primary)] hover:underline">
+                Open full ledger
+              </button>
+            </div>
+            {ledgerEntries === null ? (
+              <div className="p-6 space-y-3">{[1, 2, 3].map(n => <div key={n} className="h-9 rounded bg-[var(--bg-subtle)] animate-pulse" />)}</div>
+            ) : recentLedgerEntries.length === 0 ? (
+              <div className="p-8 text-center space-y-3">
+                <Wallet className="w-7 h-7 text-[var(--text-muted)] mx-auto" />
+                <div className="text-sm font-medium">No transactions recorded yet</div>
+                <button type="button" onClick={() => onNavigate('church-ledger')} className="px-4 py-2 text-xs font-medium rounded-lg bg-[var(--accent-primary)] text-white">
+                  Record First Transaction
+                </button>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-sm">
+                  <thead>
+                    <tr className="border-b border-[var(--border-hairline)] text-xs text-[var(--text-muted)]">
+                      <th className="py-2.5 px-4 font-medium">Date</th>
+                      <th className="py-2.5 px-4 font-medium">Category</th>
+                      <th className="py-2.5 px-4 font-medium text-right">Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border-hairline)]">
+                    {recentLedgerEntries.map(entry => (
+                      <tr key={entry.id} className="hover:bg-[var(--bg-subtle)]/60 transition-colors">
+                        <td className="py-2.5 px-4 text-xs font-mono-tabular text-[var(--text-secondary)] whitespace-nowrap">{formatIsoDate(entry.date)}</td>
+                        <td className="py-2.5 px-4 font-medium text-[var(--text-primary)] capitalize">{entry.category === 'custom' ? entry.customCategoryLabel || 'Custom' : entry.category}</td>
+                        <td className="py-2.5 px-4 text-xs font-mono-tabular text-right text-[var(--text-secondary)] whitespace-nowrap">{entry.type === 'debit' ? '−' : ''}{moneyRM(entry.amount)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </>}
+      </div>
+      ) : (<>
       <div className="flex items-center justify-between gap-3">
         <h3 className="font-semibold">Overview</h3>
         <button
@@ -476,6 +563,7 @@ export function DashboardOverview({
           </div>
         </section>
       </div>
+      </>)}
     </div>
   );
 }
