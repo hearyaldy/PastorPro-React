@@ -1,4 +1,5 @@
 import { useHierarchyLabels } from '../hooks/useHierarchyLabels';
+import { AvatarUpload } from '../components/AvatarUpload';
 import { StatisticsCards } from '../components/StatisticsCards';
 import { MissionLicenseStatus } from '../components/admin/MissionLicenseStatus';
 import { assignedMission } from '../lib/missionReporting';
@@ -175,7 +176,9 @@ export function DashboardOverview({
     <div className="space-y-8">
       {/* Editorial Intro Header */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b border-[var(--border-hairline)]">
-        <div>
+        <div className="flex items-center gap-4 min-w-0">
+          <AvatarUpload size={64} />
+          <div className="min-w-0">
           <div className="text-xs text-[var(--text-muted)]">
             {profile ? ROLE_META[profile.userRole].label : 'User'}
             {(profile?.districtId || profile?.districtName) ? ` · ${labels.district(profile?.districtId, profile?.districtName)}` : ''}
@@ -198,6 +201,7 @@ export function DashboardOverview({
               <MissionLicenseStatus key={licenseMission.id} missionId={licenseMission.id} showEmpty compact /> :
               <span>{canSelectLicenseMission ? 'Select a mission to view its license.' : 'No mission assigned'}</span>}
           </section>
+          </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -294,10 +298,10 @@ export function DashboardOverview({
             <div>
               <div className="flex items-center gap-2 text-sm font-semibold">
                 <FileSpreadsheet className="w-4 h-4 text-[var(--accent-primary)]" />
-                <span>Financial & FAM Ledger</span>
+                <span>Financial Reports</span>
               </div>
               <p className="text-xs text-[var(--text-secondary)] mt-1.5 leading-relaxed">
-                Record monthly church tithe, offerings, 1:1 FAM fund breakdowns, and export Excel workbooks.
+                Review monthly church tithe, offerings, special and custom collections, and export reports.
               </p>
             </div>
             <ArrowRight className="w-4 h-4 text-[var(--text-muted)] shrink-0 mt-0.5" />

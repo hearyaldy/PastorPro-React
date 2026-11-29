@@ -381,7 +381,7 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
-    // Canonical Flutter church report. FAM data and legacy React records use their existing rules.
+    // Canonical Flutter church report. Legacy React financial records retain their existing rules.
     function canonicalFinancialKeys() {
       return ['id', 'churchId', 'missionId', 'districtId', 'regionId', 'month', 'year',
         'tithe', 'offerings', 'specialOfferings', 'receiptNumberFrom', 'receiptNumberTo',
@@ -599,7 +599,8 @@ service cloud.firestore {
         data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
         data.category is string && data.category.size() >= 1 && data.category.size() <= 64 &&
         validOptStr(data, 'description', 1000) &&
-        data.url is string && data.url.size() >= 1 && data.url.size() <= 500 &&
+        data.url is string && data.url.size() >= 1 && data.url.size() <= 2048 && data.url.matches('https?://.+') &&
+        (!('linkType' in data) || data.linkType in ['folder', 'document', 'video', 'link']) &&
         validOptStr(data, 'fileType', 32) &&
         data.isActive is bool &&
         isValidId(data.uploadedBy) &&
@@ -789,6 +790,14 @@ service cloud.firestore {
 
     // Churches
     match /churches/{churchId} {
+      // Pastors maintain contact/membership details, never assignments or ownership.
+      allow update: if isValidId(churchId) && hasRole(callerDoc(), ['district_pastor', 'districtPastor']) && isDistrictPastorFor(existing().districtId) &&
+        callerMissionId() == existing().missionId &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'churchName', 'address', 'elderName', 'elderEmail', 'elderPhone', 'status', 'memberCount', 'updatedAt']) &&
+        incoming().name is string && incoming().name.size() > 0 && incoming().name.size() <= 160 && incoming().churchName == incoming().name &&
+        validOptStr(incoming(), 'elderName', 160) && validOptStr(incoming(), 'elderEmail', 200) && validOptStr(incoming(), 'elderPhone', 40) &&
+        nullableOptStr(incoming(), 'address', 1000) && incoming().status in ['organizedChurch', 'company', 'group'] &&
+        validOptInt(incoming(), 'memberCount', 0, 100000) && incoming().updatedAt == request.time;
       allow read: if isUnionReaderFor(resource.data.get('missionId', resource.data.get('mission', '')));
       allow get: if isValidId(churchId) && isSignedIn() && (!isUnionObserver() || isUnionReaderFor(existing().get('missionId', '')));
       allow list: if isSignedIn() && (!isUnionObserver() || isUnionReaderFor(existing().get('missionId', '')));
@@ -832,14 +841,21 @@ service cloud.firestore {
 
     // Financial Reports (Church Treasurer + Mission Leadership)
     match /financial_reports/{reportId} {
+      // Numeric legacy records use the same district boundary as canonical edits.
+      allow update: if existing().month is int && isValidId(reportId) &&
+        hasRole(callerDoc(), ['district_pastor', 'districtPastor']) && isDistrictPastorFor(existing().districtId) && callerMissionId() == existing().missionId &&
+        churchMatchesFinancial(existing()) && isValidFinancialReport(incoming()) &&
+        existing().status in ['draft', 'submitted'] && incoming().status in ['draft', 'submitted'] &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['tithe', 'combinedBudget', 'missionOffering', 'localChurchOffering', 'specialOffering', 'totalIncome', 'notes', 'status', 'history', 'updatedAt']) &&
+        incoming().updatedAt == request.time;
       allow read: if isUnionReaderFor(resource.data.get('missionId', resource.data.get('mission', '')));
       allow read: if !isUnionObserver() && isActiveUser() && isDistrictFinancialReader(existing());
       allow create: if isActiveWriter() && isValidId(reportId) && validCanonicalFinancial(incoming(), reportId) &&
         incoming().keys().hasOnly(canonicalFinancialKeys()) && incoming().submittedBy == request.auth.uid &&
         incoming().createdAt == request.time && churchMatchesFinancial(incoming()) &&
         (isMissionAdminFor(incoming().missionId) || isDistrictPastorFor(incoming().districtId) || isChurchTreasurerFor(incoming().churchId));
-      allow update: if isActiveWriter() && isValidId(reportId) && validCanonicalFinancial(incoming(), reportId) &&
-        incoming().diff(existing()).affectedKeys().hasOnly(canonicalFinancialKeys()) && existing().month is timestamp &&
+      allow update: if existing().month is timestamp && isActiveWriter() && isValidId(reportId) && validCanonicalFinancial(incoming(), reportId) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(canonicalFinancialKeys()) &&
         incoming().churchId == existing().churchId && incoming().missionId == existing().missionId &&
         incoming().districtId == existing().districtId && incoming().month == existing().month && incoming().year == existing().year &&
         incoming().createdAt == existing().createdAt && incoming().submittedBy == existing().submittedBy &&
@@ -882,8 +898,71 @@ service cloud.firestore {
       allow delete: if isValidId(reportId) && isAdmin();
     }
 
+    // Flutter FAM documents carry reportId and ISO dates; access follows the parent report.
+    function canonicalFamKeys() {
+      return ['id', 'reportId', 'buildingFund', 'welfareFund', 'missionFund', 'educationFund', 'youthFund', 'childrenFund', 'womenMinistryFund', 'menMinistryFund', 'seniorMinistryFund', 'musicMinistryFund', 'otherIncome', 'maintenanceFund', 'utilitiesFund', 'insuranceFund', 'salaries', 'rent', 'supplies', 'transportation', 'communication', 'printing', 'equipment', 'otherExpenses', 'notes', 'createdAt', 'updatedAt'];
+    }
+    function validFamAmount(data, key) {
+      return data.get(key, null) == null || (data[key] is number && data[key] >= 0);
+    }
+    function validCanonicalFam(data, famId) {
+      return data.id == famId && isValidId(data.reportId) &&
+        (data.get('createdAt', null) == null || (data.createdAt is string && data.createdAt.size() >= 19 && data.createdAt.size() <= 40)) &&
+        data.updatedAt is string && data.updatedAt.size() >= 19 && data.updatedAt.size() <= 40 &&
+        nullableOptStr(data, 'notes', 2000) &&
+        validFamAmount(data, 'buildingFund') &&
+        validFamAmount(data, 'welfareFund') &&
+        validFamAmount(data, 'missionFund') &&
+        validFamAmount(data, 'educationFund') &&
+        validFamAmount(data, 'youthFund') &&
+        validFamAmount(data, 'childrenFund') &&
+        validFamAmount(data, 'womenMinistryFund') &&
+        validFamAmount(data, 'menMinistryFund') &&
+        validFamAmount(data, 'seniorMinistryFund') &&
+        validFamAmount(data, 'musicMinistryFund') &&
+        validFamAmount(data, 'otherIncome') &&
+        validFamAmount(data, 'maintenanceFund') &&
+        validFamAmount(data, 'utilitiesFund') &&
+        validFamAmount(data, 'insuranceFund') &&
+        validFamAmount(data, 'salaries') &&
+        validFamAmount(data, 'rent') &&
+        validFamAmount(data, 'supplies') &&
+        validFamAmount(data, 'transportation') &&
+        validFamAmount(data, 'communication') &&
+        validFamAmount(data, 'printing') &&
+        validFamAmount(data, 'equipment') &&
+        validFamAmount(data, 'otherExpenses');
+    }
+    function canReadLinkedFam(reportId) {
+      let parent = get(/databases/$(database)/documents/financial_reports/$(reportId)).data;
+      let caller = callerDoc();
+      let role = caller.get('userRole', '');
+      return isActiveUser() && (role in ['union_maum', 'unionMAUM', 'unionmaum'] ? isUnionReaderFor(parent.get('missionId', '')) :
+        role in ['super_admin', 'superAdmin', 'superadmin', 'admin'] || parent.get('submittedBy', '') == request.auth.uid ||
+        (role in ['mission_admin', 'missionAdmin', 'missionPresident', 'director', 'officer', 'ministerial_secretary', 'ministerialSecretary'] && userMission(caller) == parent.get('missionId', '')) ||
+        (role in ['district_pastor', 'districtPastor'] && userMission(caller) == parent.get('missionId', '') && caller.get('districtId', caller.get('district', '')) == parent.get('districtId', '')) ||
+        (role in ['church_treasurer', 'churchTreasurer'] && caller.get('churchId', '') == parent.get('churchId', '')));
+    }
+    function canWriteLinkedFam(reportId) {
+      let parent = get(/databases/$(database)/documents/financial_reports/$(reportId)).data;
+      let caller = callerDoc();
+      let role = caller.get('userRole', '');
+      return isActiveWriter() && !(parent.get('status', '') in ['approved', 'verified']) && churchMatchesFinancial(parent) &&
+        (role in ['super_admin', 'superAdmin', 'superadmin', 'admin'] ||
+          (role in ['mission_admin', 'missionAdmin', 'missionPresident'] && userMission(caller) == parent.missionId) ||
+          (role in ['district_pastor', 'districtPastor'] && userMission(caller) == parent.missionId && caller.get('districtId', caller.get('district', '')) == parent.districtId) ||
+          (role in ['church_treasurer', 'churchTreasurer'] && caller.get('churchId', '') == parent.churchId));
+    }
+
     // FAM Data (1:1 linked to Financial Report)
     match /fam_data/{famId} {
+      allow get: if isActiveWriter() && !exists(/databases/$(database)/documents/fam_data/$(famId));
+      allow read: if isValidId(existing().get('reportId', '')) && canReadLinkedFam(existing().reportId);
+      allow create: if validCanonicalFam(incoming(), famId) && incoming().keys().hasOnly(canonicalFamKeys()) && canWriteLinkedFam(incoming().reportId);
+      allow update: if validCanonicalFam(incoming(), famId) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(canonicalFamKeys()) &&
+        incoming().reportId == existing().reportId && incoming().createdAt == existing().get('createdAt', null) &&
+        !('funds' in existing()) && !('expenses' in existing()) && canWriteLinkedFam(existing().reportId);
       allow read: if isUnionReaderFor(resource.data.get('missionId', resource.data.get('mission', '')));
       allow get: if !isUnionObserver() && isValidId(famId) && isActiveUser() && (
         existing().submittedBy == request.auth.uid ||

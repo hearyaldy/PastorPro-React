@@ -23,7 +23,6 @@ import { DashboardOverview } from './pages/DashboardOverview';
 import { DepartmentsPage } from './pages/DepartmentsPage';
 import { FinancialReportsPage } from './pages/FinancialReportsPage';
 import { MyMinistryPage } from './pages/MyMinistryPage';
-import { MyMissionPage } from './pages/MyMissionPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { QuarterlyDepartmentsPage } from './pages/QuarterlyDepartmentsPage';
 import { ResourcesSettingsPage } from './pages/ResourcesSettingsPage';
@@ -34,12 +33,12 @@ const ROUTE_META: Record<
   { title: string; breadcrumb: string }
 > = {
   overview: { title: 'Workspace Overview', breadcrumb: 'Ministry Workspace / Overview' },
-  'my-mission': { title: 'My Mission', breadcrumb: 'Ministry Workspace / My Mission' },
+  'my-mission': { title: 'My Ministry', breadcrumb: 'Ministry Workspace / My Ministry' },
   'my-ministry': { title: 'My Ministry', breadcrumb: 'Ministry Workspace / My Ministry' },
   activities: { title: 'Pastoral Activities', breadcrumb: 'Ministry Workspace / Activities' },
   'borang-b': { title: 'Borang B Monthly Report', breadcrumb: 'Reporting / Borang B' },
   'all-borang-b': { title: 'Mission Borang B Browser', breadcrumb: 'Reporting / All Borang B' },
-  'financial-reports': { title: 'Financial & FAM Reporting', breadcrumb: 'Reporting / Financial Ledger' },
+  'financial-reports': { title: 'Church Collection Reports', breadcrumb: 'Reporting / Church Collections' },
   'quarterly-departments': { title: 'Quarterly Department Reports', breadcrumb: 'Reporting / Quarterly Departments' },
   calendar: { title: 'Events & Mission Calendar', breadcrumb: 'Schedule / Calendar' },
   'appointments-todos': { title: 'Appointments & To-Do List', breadcrumb: 'Schedule / Appointments & Tasks' },
@@ -60,7 +59,8 @@ function WorkspaceRouter() {
   const [reportContext, setReportContext] = useState<MissionReportContext | undefined>();
   const [route, setRoute] = useState<NavRouteId>('overview');
   const navigate = (next: NavRouteId, context?: MissionReportContext) => {
-    if (profile?.userRole === 'union_maum' && ['my-ministry', 'activities', 'borang-b', 'appointments-todos', 'profile', 'admin-console', 'admin-hierarchy', 'admin-users', 'admin-department-forms'].includes(next)) return;
+    if (next === 'my-mission') next = 'my-ministry';
+    if (profile?.userRole === 'union_maum' && ['activities', 'borang-b', 'appointments-todos', 'profile', 'admin-console', 'admin-hierarchy', 'admin-users', 'admin-department-forms'].includes(next)) return;
     if (next === route) return;
     if (window.dispatchEvent(new CustomEvent('pastorpro:before-navigate', { cancelable: true }))) { setReportContext(context); setRoute(next); }
   };
@@ -201,9 +201,8 @@ function WorkspaceRouter() {
           {authError}
         </div>
       )}
-      {route === 'overview' && (profile?.userRole === 'union_maum' ? <MyMissionPage onNavigate={navigate} onReportNavigate={(next, context) => navigate(next, context)} /> : <DashboardOverview onNavigate={navigate} />)}
-      {route === 'my-mission' && <MyMissionPage onNavigate={navigate} onReportNavigate={(next, context) => { navigate(next, context); }} />}
-      {route === 'my-ministry' && <MyMinistryPage onNavigate={navigate} />}
+      {route === 'overview' && (profile?.userRole === 'union_maum' ? <MyMinistryPage onNavigate={navigate} onReportNavigate={(next, context) => navigate(next, context)} /> : <DashboardOverview onNavigate={navigate} />)}
+      {(route === 'my-mission' || route === 'my-ministry') && <MyMinistryPage onNavigate={navigate} onReportNavigate={(next, context) => { navigate(next, context); }} />}
       {route === 'activities' && <ActivitiesPage />}
       {route === 'borang-b' && <BorangBPage initialContext={reportContext} />}
       {route === 'all-borang-b' && <AllBorangBPage />}

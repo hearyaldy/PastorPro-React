@@ -131,7 +131,7 @@ export function AuthGate() {
             Unified pastoral ledgers, monthly Borang B, and mission governance.
           </h1>
           <p className="text-base text-[var(--text-secondary)] leading-relaxed max-w-2xl">
-            Built for pastors, district leaders, church treasurers, and officers across Unions and Missions. Log field ministry, compile financial FAM breakdowns, and review quarterly departmental reports in one structured workspace.
+            Built for pastors, district leaders, church treasurers, and officers across Unions and Missions. Log field ministry, compile church collection reports, and review quarterly departmental reports in one structured workspace.
           </p>
 
           {!connectionOk && (
@@ -231,7 +231,7 @@ export function AuthGate() {
                 Financial & Quarterly Department Ledgers
               </h2>
               <p className="text-xs text-[var(--text-secondary)] mt-1 leading-relaxed">
-                Treasurer tithe/offering sheets linked 1:1 with FAM breakdowns plus Kanak-Kanak, Penatalayanan, SSPM, and Wanita quarterly reports.
+                Treasurer tithe/offering collection sheets plus Kanak-Kanak, Penatalayanan, SSPM, and Wanita quarterly reports.
               </p>
             </div>
           </div>

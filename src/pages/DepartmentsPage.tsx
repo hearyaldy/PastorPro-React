@@ -7,7 +7,7 @@ import { db } from '../lib/firebase';
 import { saveAdminRecord, safeResourceUrl } from '../lib/adminData';
 import { hasAlias } from '../lib/missionReporting';
 import { useHierarchyLabels } from '../hooks/useHierarchyLabels';
-import { BookOpen, Users, GraduationCap, Heart, Church as ChurchIcon, Baby, Landmark, Clock, HandHeart, LayoutDashboard } from 'lucide-react';
+import { BookOpen, Users, GraduationCap, Heart, Church as ChurchIcon, Baby, Landmark, Clock, HandHeart, LayoutDashboard, ExternalLink, Link2, Pencil, Trash2 } from 'lucide-react';
 import type { Department } from '../types';
 const icons = { dashboard: LayoutDashboard, person: Users, group: Users, school: GraduationCap, book: BookOpen, child_care: Baby, account_balance: Landmark, access_time: Clock, volunteer_activism: HandHeart, woman: Heart, family_restroom: Users, local_hospital: Heart, message: BookOpen, person_pin: Users };
 const blank = () => ({ name: '', missionId: '', resourceUrl: '', secondaryUrl: '', description: '', directorName: '', code: '', icon: 'dashboard', color: '#673ab7', isActive: true });
@@ -20,7 +20,29 @@ export function DepartmentsPage() {
   const open = (d: Department | null) => { setExisting(d);setError('');setDraft(d ? { ...blank(), name:d.name,missionId:missions.find(m=>hasAlias(d.missionId,m))?.id || d.missionId,resourceUrl:d.resourceUrl || '',secondaryUrl:d.secondaryUrl || '',description:d.description || '',directorName:d.directorName || '',code:d.code || '',icon:d.icon || 'dashboard',color:d.color === undefined ? '#673ab7' : `#${(d.color >>> 0).toString(16).padStart(8,'0').slice(-6)}`,isActive:d.isActive } : { ...blank(),missionId:allowed[0]?.id || '' }); };
   const link = (url: string | undefined) => { try { return safeResourceUrl(url || ''); } catch { return ''; } };
   return <section className="admin-panel space-y-5"><div><h2>Mission departments</h2><p>Department contacts and form links. Quarterly report templates are managed separately in the report form builder.</p></div><div className="admin-controls"><label>Department mission<select value={mission} onChange={e=>setMission(e.target.value)}><option value="">All visible missions</option>{missions.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</select></label><label>Search departments<input value={search} onChange={e=>setSearch(e.target.value)} /></label><label className="admin-check"><input type="checkbox" checked={inactive} onChange={e=>setInactive(e.target.checked)} />Show inactive departments</label>{capabilities.canManageDepartments && <button onClick={()=>open(null)}>Add Department</button>}</div>{departmentError && <p role="alert" className="admin-error">{departmentError}</p>}{error && <p role="alert" className="admin-error">{error}</p>}
-    <div className="admin-record-grid">{visible.map(d=>{ const Icon=icons[d.icon as keyof typeof icons] || ChurchIcon;return <article key={d.sourcePath || d.id} className="admin-record-card"><div className="flex items-center gap-3"><Icon size={28} style={{color:d.color === undefined ? 'var(--accent-primary)' : `#${(d.color>>>0).toString(16).padStart(8,'0').slice(-6)}`}} /><h3>{d.name}</h3></div><p>{labels.mission(d.missionId)} · {d.isActive?'Active':'Inactive'} · {d.sourcePath?.startsWith('missions/')?'Mission directory':'Legacy directory'}</p><p>{d.description}</p><p>{d.directorName || 'No director supplied'}</p><div className="admin-actions">{link(d.resourceUrl) && <a href={link(d.resourceUrl)} target="_blank" rel="noreferrer" className="inline-flex border rounded-lg px-4 py-3">Open department form</a>}{link(d.secondaryUrl) && <a href={link(d.secondaryUrl)} target="_blank" rel="noreferrer" className="inline-flex border rounded-lg px-4 py-3">Additional resource</a>}{capabilities.canManageDepartments && allowed.some(m=>hasAlias(d.missionId,m)) && <button onClick={()=>open(d)}>Edit department</button>}{['super_admin','admin'].includes(profile.userRole) && <button disabled={busy} onClick={async()=>{if(!confirm(`Delete the directory entry for ${d.name}? Quarterly forms and submitted responses are retained.`))return;setBusy(true);try{await deleteDoc(doc(db,d.sourcePath || `departments/${d.id}`));}catch(err){setError(reportUserError(err));}finally{setBusy(false);}}}>Delete department entry</button>}</div></article>;})}</div>{!visible.length && <p>No departments match these filters.</p>}
+    <div className="admin-record-grid">{visible.map(d=>{ const Icon=icons[d.icon as keyof typeof icons] || ChurchIcon; const color = d.color === undefined ? 'var(--accent-primary)' : `#${(d.color>>>0).toString(16).padStart(8,'0').slice(-6)}`; return <article key={d.sourcePath || d.id} className="admin-record-card">
+      <div className="admin-record-head">
+        <div className="admin-record-avatar" style={{ background: `color-mix(in srgb, ${color} 16%, transparent)`, color }}><Icon className="w-5 h-5" /></div>
+        <div className="admin-record-heading">
+          <div className="admin-record-title">{d.name}</div>
+          <div className="admin-record-subtitle">{labels.mission(d.missionId)} · {d.sourcePath?.startsWith('missions/')?'Mission directory':'Legacy directory'}</div>
+        </div>
+        <span className="admin-record-badge" style={d.isActive ? undefined : { background: 'var(--bg-subtle)', color: 'var(--text-muted)' }}>{d.isActive?'Active':'Inactive'}</span>
+      </div>
+      {(d.description || d.directorName) && <div className="admin-record-fields">
+        {d.description && <p className="text-xs text-[var(--text-secondary)]">{d.description}</p>}
+        <span className="text-xs text-[var(--text-muted)]">{d.directorName || 'No director supplied'}</span>
+      </div>}
+      <div className="admin-record-footer">
+        <span />
+        <div className="flex items-center gap-2">
+          {link(d.resourceUrl) && <a href={link(d.resourceUrl)} target="_blank" rel="noreferrer" className="admin-icon-btn" aria-label={`Open department form for ${d.name}`} title="Open department form"><ExternalLink className="w-4 h-4" /></a>}
+          {link(d.secondaryUrl) && <a href={link(d.secondaryUrl)} target="_blank" rel="noreferrer" className="admin-icon-btn" aria-label={`Additional resource for ${d.name}`} title="Additional resource"><Link2 className="w-4 h-4" /></a>}
+          {capabilities.canManageDepartments && allowed.some(m=>hasAlias(d.missionId,m)) && <button type="button" className="admin-icon-btn" aria-label={`Edit ${d.name}`} title="Edit department" onClick={()=>open(d)}><Pencil className="w-4 h-4" /></button>}
+          {['super_admin','admin'].includes(profile.userRole) && <button type="button" className="admin-icon-btn danger" disabled={busy} aria-label={`Delete ${d.name}`} title="Delete department entry" onClick={async()=>{if(!confirm(`Delete the directory entry for ${d.name}? Quarterly forms and submitted responses are retained.`))return;setBusy(true);try{await deleteDoc(doc(db,d.sourcePath || `departments/${d.id}`));}catch(err){setError(reportUserError(err));}finally{setBusy(false);}}}><Trash2 className="w-4 h-4" /></button>}
+        </div>
+      </div>
+    </article>;})}</div>{!visible.length && <p>No departments match these filters.</p>}
     {draft && <div className="admin-modal-backdrop" role="dialog" aria-modal="true" aria-label="Department details"><form className="admin-modal app-modal-panel" onSubmit={async e=>{e.preventDefault();if(busy)return;setBusy(true);setError('');try{
       if(!allowed.some(m=>m.id===draft.missionId))throw new Error('Select a permitted mission.');
       const formUrl=draft.resourceUrl.trim()?safeResourceUrl(draft.resourceUrl):'',secondary=draft.secondaryUrl.trim()?safeResourceUrl(draft.secondaryUrl):'';

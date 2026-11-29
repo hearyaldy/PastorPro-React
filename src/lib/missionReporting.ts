@@ -70,13 +70,43 @@ const stamp = (value: unknown): number => {
   if (value && typeof value === 'object' && 'toMillis' in value && typeof value.toMillis === 'function') return value.toMillis();
   return 0;
 };
-function latest<T extends { id: string; updatedAt?: unknown; createdAt?: unknown }>(items: T[], key: (item: T) => string) {
+function latest<T extends { id: string; status?: string; updatedAt?: unknown; createdAt?: unknown }>(items: T[], key: (item: T) => string) {
   const result = new Map<string, T>();
-  for (const item of [...items].sort((a, b) => (stamp(b.updatedAt) || stamp(b.createdAt)) - (stamp(a.updatedAt) || stamp(a.createdAt)) || a.id.localeCompare(b.id))) {
+  const rank = (item: T) => ['approved', 'verified'].includes(item.status || '') ? 2 : item.status === 'submitted' ? 1 : 0;
+  for (const item of [...items].sort((a, b) => rank(b) - rank(a) || (stamp(b.updatedAt) || stamp(b.createdAt)) - (stamp(a.updatedAt) || stamp(a.createdAt)) || a.id.localeCompare(b.id))) {
     if (!result.has(key(item))) result.set(key(item), item);
   }
   return { items: [...result.values()], duplicateCount: items.length - result.size };
 }
+/** Select once across the loaded records, before any period/district/church filters. */
+export function prepareFinancialReports(records: FinancialReport[], missions: Mission[], districts: District[], churches: Church[]) {
+  const selected = latest(records, report => `${report.churchId || report.id}:${report.year}:${report.month}`);
+  const issues: { report: FinancialReport; reason: string }[] = [];
+  const items: FinancialReport[] = [];
+  for (const report of selected.items) {
+    if (report.missionId && !missions.some(mission => hasAlias(report.missionId, mission)) && !churches.some(church => church.id === report.churchId)) continue;
+    const church = churches.find(item => item.id === report.churchId);
+    const district = church && districts.find(item => hasAlias(church.districtId, item));
+    const mission = church && missions.find(item => hasAlias(church.missionId || district?.missionId, item));
+    const reason = !church ? 'Church assignment is missing or unavailable' : !district || !mission ? 'Church hierarchy is incomplete'
+      : !hasAlias(district.missionId, mission) ? 'Church and district mission assignments conflict'
+      : report.missionId && !hasAlias(report.missionId, mission) ? 'Report and church mission assignments conflict'
+      : report.districtId && !hasAlias(report.districtId, district) ? 'Report and church district assignments conflict' : '';
+    if (reason) { issues.push({ report, reason }); continue; }
+    items.push({ ...report, missionId: mission!.id, districtId: district!.id, regionId: church!.regionId || report.regionId,
+      totalIncome: financialTotals([report]).total });
+  }
+  return { items, issues, duplicateCount: selected.duplicateCount };
+}
+
+/** Same denominator and tolerance for the monthly cards and district rows. */
+export function compareAmounts(treasurer: number, borang: number) {
+  const a = cents(treasurer), b = cents(borang), larger = Math.max(a, b);
+  const difference = a - b;
+  const percentage = larger > 0 ? Math.abs(difference) / larger * 100 : 0;
+  return { difference: difference / 100, percentage, mismatch: larger >= 1000 ? percentage > 1 : Math.abs(difference) > 1 };
+}
+
 export interface FinancialTotals { tithe: number; offerings: number; special: number; custom: number; total: number }
 export function financialTotals(reports: FinancialReport[]): FinancialTotals {
   const sum = reports.reduce((total, report) => ({
@@ -113,16 +143,25 @@ export function districtDiscrepancies(districts: District[], churches: Church[],
     const totalDiff = comparable - cents(b.total);
     const titheDiff = cents(finance.tithe) - cents(b.tithe), offeringsDiff = cents(finance.offerings) - cents(b.offerings);
     const larger = Math.max(comparable, cents(b.total));
-    const percentage = larger > 0 ? Math.abs(totalDiff) / larger * 100 : 0;
+    const comparison = compareAmounts(comparable / 100, b.total);
+    const percentage = comparison.percentage;
     const status: DiscrepancyStatus = !reports.length && !borangReports.length ? 'missing_both'
       : !reports.length ? 'missing_treasurer' : !borangReports.length ? 'missing_borangb'
         : Math.abs(totalDiff) <= 1 && (Math.abs(titheDiff) > 1 || Math.abs(offeringsDiff) > 1) ? 'field_mismatch'
-          : (larger >= 1000 ? percentage > 1 : Math.abs(totalDiff) > 1) ? 'discrepancy' : 'match';
+          : comparison.mismatch ? 'discrepancy' : 'match';
     const ids = new Set(reports.map(report => report.churchId));
     return { district, churches: districtChurches, reportedChurches: districtChurches.filter(church => ids.has(church.id)), missingChurches: districtChurches.filter(church => !ids.has(church.id)),
       finance, borang: b, borangCount: borangReports.length, hasTreasurer: reports.length > 0,
       difference: totalDiff / 100, percentage, titheDifference: titheDiff / 100, offeringsDifference: offeringsDiff / 100, status };
+  }).sort((a, b) => {
+    const priority: Record<DiscrepancyStatus, number> = { discrepancy: 4, field_mismatch: 3, missing_borangb: 2, missing_treasurer: 1, missing_both: 1, match: 0 };
+    return priority[b.status] - priority[a.status] || Math.abs(b.difference) - Math.abs(a.difference) || a.district.name.localeCompare(b.district.name);
   });
+}
+
+export function comparisonIndicator(treasurer: number, borang: number) {
+  const comparison = compareAmounts(treasurer, borang);
+  return comparison.mismatch ? `${comparison.percentage.toFixed(2)}% DIFF` : 'MATCH';
 }
 
 export const ministryFields = ['baptisms', 'professionOfFaith', 'membersBeginning', 'membersReceived', 'membersTransferredIn', 'membersTransferredOut', 'membersDropped', 'membersDeceased', 'membersEnd', 'sabbathServices', 'bibleStudies', 'prayerMeetings', 'evangelisticMeetings',
@@ -135,8 +174,8 @@ export function aggregateMissionReports(input: {
   const access = reportingAccess(profile, scope.mission, districts, churches);
   const selectedDistrict = districts.find(item => item.id === scope.districtId);
   const selectedChurch = churches.find(item => item.id === scope.churchId);
-  const scopedChurches = churches.filter(church => scope.level === 'mission' || (scope.level === 'district' && selectedDistrict && hasAlias(church.districtId, selectedDistrict)) || (scope.level === 'church' && church.id === selectedChurch?.id));
-  const scopedDistricts = districts.filter(district => scope.level === 'mission' || (scope.level === 'district' && district.id === selectedDistrict?.id) || (scope.level === 'church' && hasAlias(selectedChurch?.districtId, district)));
+  const scopedChurches = access.churchChoices.filter(church => scope.level === 'mission' || (scope.level === 'district' && selectedDistrict && hasAlias(church.districtId, selectedDistrict)) || (scope.level === 'church' && church.id === selectedChurch?.id));
+  const scopedDistricts = access.districtChoices.filter(district => scope.level === 'mission' || (scope.level === 'district' && district.id === selectedDistrict?.id) || (scope.level === 'church' && hasAlias(selectedChurch?.districtId, district)));
   const inScope = (report: { missionId: string; districtId: string; churchId?: string }, owned: boolean) => {
     const church = churches.find(item => item.id === report.churchId);
     if (report.missionId && !hasAlias(report.missionId, scope.mission)) return false;
@@ -148,13 +187,13 @@ export function aggregateMissionReports(input: {
     if (church) return hasAlias(church.districtId, selectedDistrict);
     return owned && access.assignedDistrict?.id === selectedDistrict.id;
   };
-  const validFinancial = input.financial.filter(report => inScope(report, report.submittedBy === profile.uid));
-  const validBorang = input.borang.filter(report => inScope(report, report.userId === profile.uid));
-  const treasury = latest(validFinancial, report => `${report.churchId || report.id}:${report.year}:${report.month}`);
-  const ministry = latest(validBorang, report => `${report.userId}:${report.year}:${report.month}`);
-  const monthlyFinancial = treasury.items.filter(report => report.year === year && report.month === month);
-  const ytdReports = treasury.items.filter(report => report.year === year && report.month >= 1 && report.month <= month);
-  const monthlyBorang = ministry.items.filter(report => report.year === year && report.month === month);
+  const treasury = prepareFinancialReports(input.financial, [scope.mission], districts, churches);
+  const validFinancial = treasury.items.filter(report => inScope(report, report.submittedBy === profile.uid) && scopedChurches.some(church => church.id === report.churchId));
+  const ministry = latest(input.borang, report => `${report.userId}:${report.year}:${report.month}`);
+  const validBorang = ministry.items.filter(report => inScope(report, report.userId === profile.uid));
+  const monthlyFinancial = validFinancial.filter(report => report.year === year && report.month === month);
+  const ytdReports = validFinancial.filter(report => report.year === year && report.month >= 1 && report.month <= month);
+  const monthlyBorang = validBorang.filter(report => report.year === year && report.month === month);
   // Fallbacks for legacy owner records with no district are attributed only to that owner's assigned district.
   const attributedFinancial = monthlyFinancial.map(report => !report.districtId && !churches.some(church => church.id === report.churchId) && report.submittedBy === profile.uid && access.assignedDistrict ? { ...report, districtId: access.assignedDistrict.id } : report);
   const attributedBorang = monthlyBorang.map(report => !report.districtId && !churches.some(church => church.id === report.churchId) && report.userId === profile.uid && access.assignedDistrict ? { ...report, districtId: access.assignedDistrict.id } : report);
@@ -163,7 +202,7 @@ export function aggregateMissionReports(input: {
   const ministryStats = Object.fromEntries(ministryFields.map(field => [field, monthlyBorang.reduce((sum, report) => sum + report[field], 0)])) as Record<typeof ministryFields[number], number>;
   const discrepancies = districtDiscrepancies(scopedDistricts, scopedChurches, attributedFinancial, attributedBorang);
   return { ytd: financialTotals(ytdReports), monthly: financialTotals(monthlyFinancial), borang: borangTotals(monthlyBorang), monthlyFinancial, monthlyBorang, ministry: ministryStats,
-    duplicateCount: treasury.duplicateCount + ministry.duplicateCount, discrepancies, scopedChurches, scopedDistricts,
+    duplicateCount: treasury.duplicateCount + ministry.duplicateCount, financialIssues: treasury.issues, draftCount: ytdReports.filter(report => report.status === 'draft').length, discrepancies, scopedChurches, scopedDistricts,
     reportedChurches, missingChurches: scopedChurches.filter(church => !reportedIds.has(church.id)),
     completion: scopedChurches.length ? Math.floor(reportedChurches.length / scopedChurches.length * 100) : 0,
     pastorReport: monthlyBorang.find(report => report.userId === profile.uid) || null };

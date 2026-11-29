@@ -203,7 +203,7 @@ export function getCapabilities(user: UserProfile | null): RoleCapabilities {
     canAccessAllBorangB: isLeadership || isUnionMaum,
     canAccessAllFinancialReports: isLeadership || isUnionMaum,
     canSubmitFinancialReports:
-      isSuperOrAdmin || isMissionAdmin || r === 'church_treasurer',
+      isSuperOrAdmin || isMissionAdmin || r === 'church_treasurer' || r === 'district_pastor',
     canAccessDepartmentReports: isLeadership || r === 'district_pastor' || isUnionMaum,
     canSubmitDepartmentReports:
       isSuperOrAdmin || isMissionAdmin || r === 'district_pastor',
@@ -578,6 +578,7 @@ export interface GlobalEvent {
 }
 
 export interface MissionResource {
+  linkType?: 'folder' | 'document' | 'video' | 'link';
   uploaderName?: string;
   fileName?: string;
   fileSize?: number;

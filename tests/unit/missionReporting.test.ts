@@ -72,3 +72,61 @@ test('Union MAUM capabilities expose reports without administration or submissio
     assert.equal(enabled, expected, key);
   }
 });
+
+test('reconciliation places missing and mismatched districts before matches and handles zero comparison amounts', async () => {
+  const { comparisonIndicator } = await import('../../src/lib/missionReporting');
+  const rows = districtDiscrepancies(districts, churches, [f('f')], [b('b')]);
+  assert.equal(rows[0].district.id, 'e');
+  assert.equal(rows[0].status, 'missing_both');
+  assert.equal(rows[1].status, 'match');
+  assert.equal(comparisonIndicator(100, 100), 'MATCH');
+  assert.equal(comparisonIndicator(110, 100), '9.09% DIFF');
+  assert.equal(comparisonIndicator(100.01, 100), 'MATCH');
+  assert.equal(comparisonIndicator(100, 0), '100.00% DIFF');
+});
+
+test('unassigned ministry users do not inherit the mission directory and treasurers remain church-scoped', () => {
+  const unassigned = { ...profile, uid: 'unassigned', districtId: undefined, churchId: undefined, userRole: 'user' as const };
+  const model = aggregateMissionReports({ scope: { mission, level: 'mission' }, profile: unassigned, year: 2026, month: 11, districts, churches, financial: [], borang: [] });
+  assert.equal(model.scopedChurches.length, 0);
+  assert.equal(model.scopedDistricts.length, 0);
+  const treasurer = { ...profile, userRole: 'church_treasurer' as const, churchId: 'c' };
+  const access = reportingAccess(treasurer, mission, districts, churches);
+  assert.deepEqual(access.churchChoices.map(church => church.id), ['c']);
+});
+
+test('finance selects before scope filtering, quarantines conflicting assignments and keeps mission/district/church rollups equal', () => {
+  const leader = { ...profile, userRole: 'mission_admin' as const };
+  const financial = [f('old', { updatedAt: '2026-11-01', tithe: 100 }), f('new-conflict', { districtId: 'e', tithe: 200, updatedAt: '2026-11-02' }), f('valid', { churchId: 'c2', districtId: 'e', tithe: 50, offerings: 0 })];
+  const run = (level: 'mission' | 'district' | 'church', extra = {}) => aggregateMissionReports({ scope: { mission, level, ...extra }, profile: leader, year: 2026, month: 11, districts, churches, financial, borang: [] });
+  const m = run('mission'), d = run('district', { districtId: 'd' }), e = run('district', { districtId: 'e' });
+  assert.equal(m.monthly.total, 50); assert.equal(d.monthly.total, 0); assert.equal(e.monthly.total, 50);
+  assert.equal(m.monthly.total, d.monthly.total + e.monthly.total);
+  assert.equal(run('church', { churchId: 'c' }).monthly.total, 0);
+  assert.equal(m.financialIssues[0].report.id, 'new-conflict'); assert.match(m.financialIssues[0].reason, /district assignments conflict/);
+});
+
+test('approved beats a newer draft and shared ledger preparation preserves collection precision without expense totals', async () => {
+  const { prepareFinancialReports, compareAmounts, comparisonIndicator } = await import('../../src/lib/missionReporting');
+  const records = [f('approved', { status: 'approved', tithe: 100, updatedAt: '2026-11-01', totalExpense: 999, preserved: 'keep' }), f('draft', { status: 'draft', tithe: 999, updatedAt: '2026-11-29' })];
+  const prepared = prepareFinancialReports(records, [mission], districts, churches);
+  assert.equal(prepared.items[0].id, 'approved'); assert.equal(prepared.items[0].totalIncome, 120); assert.equal(prepared.duplicateCount, 1);
+  assert.equal(prepared.items[0].sourceData?.preserved, 'keep'); assert.equal(records[1].status, 'draft');
+  assert.equal(comparisonIndicator(100.5, 100), 'MATCH'); assert.equal(compareAmounts(110,100).percentage.toFixed(2), '9.09');
+  assert.equal(comparisonIndicator(110,100), '9.09% DIFF'); assert.equal(comparisonIndicator(100,0), '100.00% DIFF');
+});
+
+test('missing hierarchy is excluded explicitly and legacy missing fields use unambiguous church assignment', async () => {
+  const { prepareFinancialReports } = await import('../../src/lib/missionReporting');
+  const prepared = prepareFinancialReports([f('unknown', { churchId: 'missing' }), f('legacy', { missionId: '', districtId: '' }), f('foreign-conflict', { missionId: 'wrong', churchId: 'c2', districtId: 'e' })], [mission], districts, churches);
+  assert.equal(prepared.items.length, 1); assert.equal(prepared.items[0].districtId, 'd'); assert.equal(prepared.items[0].missionId, 'm'); assert.equal(prepared.issues.length, 2);
+});
+
+ test('pastor financial capability enables scoped submission without administration', async () => {
+  const { getCapabilities } = await import('../../src/types');
+  assert.equal(getCapabilities(profile).canSubmitFinancialReports, true);
+  assert.equal(getCapabilities(profile).canManageHierarchy, false);
+  assert.equal(getCapabilities(profile).canManageStaff, false);
+  assert.equal(getCapabilities(profile).canAccessAllFinancialReports, false);
+  assert.equal(getCapabilities({ ...profile, isActive: false }).canSubmitFinancialReports, false);
+});

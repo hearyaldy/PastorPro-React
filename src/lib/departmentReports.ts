@@ -137,6 +137,33 @@ export function aggregateDepartment(template: DepartmentTemplate, reports: Quart
   }));
   return rows;
 }
+export interface DepartmentFieldSummary { key: string; label: string; type: QuestionType; data: { name: string; value: number }[] }
+/** Per-field chart series for submitted reports: numeric fields plot a value per church, choice fields tally option counts. */
+export function departmentFieldSummaries(template: DepartmentTemplate, reports: QuarterlyDepartmentReport[]): DepartmentFieldSummary[] {
+  const summaries: DepartmentFieldSummary[] = [];
+  const addNumeric = (key: string, label: string, type: 'number' | 'currency', values: unknown[]) => summaries.push({ key, label, type, data: reports.map((report, index) => ({ name: report.churchName, value: values[index] !== '' && Number.isFinite(Number(values[index])) ? Number(values[index]) : 0 })) });
+  const addChoice = (key: string, label: string, type: 'checkbox' | 'dropdown', values: unknown[]) => {
+    const tally = new Map<string, number>();
+    if (type === 'checkbox') { tally.set('Yes', values.filter(value => value === true).length); tally.set('No', values.filter(value => value !== true).length); }
+    else values.filter(value => value !== undefined && value !== '').forEach(value => tally.set(String(value), (tally.get(String(value)) || 0) + 1));
+    if ([...tally.values()].some(count => count > 0)) summaries.push({ key, label, type, data: Array.from(tally, ([name, value]) => ({ name, value })) });
+  };
+  template.steps.forEach(step => step.fields.forEach(field => {
+    if (field.type === 'repeatingGroup') {
+      for (let i = 0; i < (field.repeatCount || 0); i++) field.subFields?.forEach(sub => {
+        const label = `${field.repeatLabels?.[i] || `Month ${i + 1}`} · ${sub.label}`, key = `${field.id}.${i}.${sub.id}`;
+        const values = reports.map(report => object((departmentAnswers(report)[field.id] as unknown[] | undefined)?.[i])[sub.id]);
+        if (sub.type === 'number' || sub.type === 'currency') addNumeric(key, label, sub.type, values);
+        else if (sub.type === 'checkbox' || sub.type === 'dropdown') addChoice(key, label, sub.type, values);
+      });
+    } else {
+      const values = reports.map(report => departmentAnswers(report)[field.id]);
+      if (field.type === 'number' || field.type === 'currency') addNumeric(field.id, field.label, field.type, values);
+      else if (field.type === 'checkbox' || field.type === 'dropdown') addChoice(field.id, field.label, field.type, values);
+    }
+  }));
+  return summaries;
+}
 export function departmentExportRows(reports: QuarterlyDepartmentReport[], templates: DepartmentTemplate[]) {
   const rows = reports.map(report => {
     const template = reportTemplate(report, templates), values = departmentAnswers(report);

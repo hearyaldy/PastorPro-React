@@ -26,6 +26,7 @@ export function readGlobalEvent(id: string, raw: Record<string, unknown>): Globa
 }
 export function readResource(id: string, raw: Record<string, unknown>): MissionResource {
   return { ...raw, id, missionId: String(raw.missionId || ''), title: String(raw.name ?? raw.title ?? ''), url: String(raw.fileUrl ?? raw.url ?? ''),
+    linkType: raw.linkType === 'folder' || raw.linkType === 'document' || raw.linkType === 'video' || raw.linkType === 'link' ? raw.linkType : undefined,
     category: String(raw.category || 'other'), description: String(raw.description || ''), uploadedBy: String(raw.uploadedBy || ''),
     uploaderName: String(raw.uploaderName || ''), fileName: String(raw.fileName || ''), fileSize: Number(raw.fileSize) || 0,
     tags: Array.isArray(raw.tags) ? raw.tags.filter((v): v is string => typeof v === 'string') : [], createdAt: raw.uploadedAt ?? raw.createdAt, isActive: raw.isActive !== false, sourceData: raw };
@@ -40,8 +41,11 @@ export function readAudit(id: string, raw: Record<string, unknown>): AdminActivi
     summary: String(raw.summary ?? raw.subtitle ?? ''), targetType: String(raw.targetType ?? raw.type ?? ''), createdAt: raw.createdAt };
 }
 export function safeResourceUrl(value: string): string {
-  const url = new URL(value.trim());
+  let url: URL;
+  try { url = new URL(value.trim()); } catch { throw new Error('Enter a valid online sharing URL, starting with https://.'); }
   if (!['https:', 'http:'].includes(url.protocol)) throw new Error('Use an http or https resource URL.');
+  if (url.username || url.password) throw new Error('Use a sharing link without a username or password in the URL.');
+  if (url.href.length > 2048) throw new Error('Use a sharing link no longer than 2,048 characters.');
   return url.href;
 }
 /** Compare the actual stored snapshot, then merge only fields owned by this editor. */

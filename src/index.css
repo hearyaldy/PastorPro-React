@@ -511,8 +511,9 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 .admin-record-meta-row svg { flex: none; width: 16px; height: 16px; color: var(--text-muted); }
 .admin-record-meta-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .admin-record-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 12px; border-top: 1px solid var(--border-hairline); margin-top: auto; }
-.admin-icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; min-height: 0; padding: 0; border-radius: 10px; border: 1px solid var(--border-hairline); background: var(--bg-surface); color: var(--text-secondary); transition: background .15s, color .15s, border-color .15s; }
-.admin-icon-btn svg { width: 18px; height: 18px; }
+/* Match generic admin button specificity so its padding cannot squeeze icons. */
+.admin-icon-btn, .admin-panel .admin-icon-btn, .admin-modal .admin-icon-btn { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; width: 44px; min-width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: 10px; border: 1px solid var(--border-hairline); background: var(--bg-surface); color: var(--text-secondary); transition: background .15s, color .15s, border-color .15s; }
+.admin-icon-btn svg { flex: none; width: 18px; height: 18px; }
 .admin-icon-btn:hover:not(:disabled) { background: var(--bg-subtle); color: var(--text-primary); border-color: var(--accent-primary); }
 .admin-icon-btn.danger:hover:not(:disabled) { color: #dc2626; border-color: #dc2626; }
 .admin-icon-btn:disabled { opacity: .4; }

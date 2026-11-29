@@ -434,3 +434,49 @@ test('Flutter typed requests accept original timestamps but cannot approve witho
   await assertSucceeds(setDoc(doc(dbFor('pastor'), 'locationRequests/typed'), { type: 'region', name: 'Requested region', missionId: 'm', requestedBy: 'pastor', requestedByName: 'Pastor', status: 'pending', createdAt: serverTimestamp() }));
   await assertFails(updateDoc(doc(dbFor('admin'), 'locationRequests/typed'), { status: 'approved', resolvedBy: 'admin', reviewedBy: 'admin', targetId: 'typed', resolvedAt: serverTimestamp(), updatedAt: serverTimestamp() }));
 });
+
+test('pastor updates Flutter church details but cannot reassign, delete or overwrite metadata', async () => {
+  const { saveAdminRecord } = await import('../src/lib/adminData');
+  const { getModularInstance } = await import('@firebase/util');
+  const original = { churchName: 'Flutter Church', missionId: 'm', districtId: 'd', regionId: 'r', elderName: 'Original', memberCount: 10, extension: { preserve: true } };
+  await seed({ 'users/p': user('p', { userRole: 'districtPastor', mission: 'm', district: 'd' }), 'churches/c': original, 'churches/other': { ...original, districtId: 'other' } });
+  const db = getModularInstance<import('firebase/firestore').Firestore>(dbFor('p') as unknown as { _delegate: import('firebase/firestore').Firestore });
+  const patch = { name: 'Flutter Church', churchName: 'Flutter Church', elderName: 'Updated', elderEmail: 'elder@example.com', elderPhone: '+60123456789', address: 'Local address', status: 'company', memberCount: 12 };
+  await saveAdminRecord(db, 'churches/c', patch, original);
+  assert.deepEqual((await getDoc(doc(db, 'churches/c'))).data()?.extension, original.extension);
+  await assert.rejects(saveAdminRecord(db, 'churches/c', patch, original), /changed/);
+  for (const forbidden of [{ districtId: 'other' }, { missionId: 'foreign' }, { regionId: 'other' }, { treasurerId: 'p' }, { userId: 'p' }, { extension: null }, { memberCount: -1 }]) {
+    await assertFails(updateDoc(doc(db, 'churches/c'), { ...forbidden, updatedAt: serverTimestamp() }));
+  }
+  await assertFails(updateDoc(doc(db, 'churches/other'), { ...patch, updatedAt: serverTimestamp() }));
+  await assertFails(setDoc(doc(db, 'churches/new'), { ...patch, missionId: 'm', districtId: 'd', regionId: 'r', isActive: true, createdAt: serverTimestamp(), updatedAt: serverTimestamp() }));
+  await assertFails(deleteDoc(doc(db, 'churches/c')));
+  for (const blocked of [{ isActive: false }, { approvalStatus: 'pending', isApproved: false }, { userRole: 'user', roleTitle: 'Pastor' }, { mission: 'foreign' }]) {
+    await seed({ 'users/p': user('p', { userRole: 'districtPastor', mission: 'm', district: 'd', ...blocked }) });
+    await assertFails(updateDoc(doc(db, 'churches/c'), { ...patch, updatedAt: serverTimestamp() }));
+  }
+});
+
+test('cloud resource links preserve Flutter aliases, sharing tokens and extensions with mission-scoped writes', async () => {
+  const { saveResourceLink } = await import('../src/lib/resourceStorage');
+  const { saveAdminRecord } = await import('../src/lib/adminData');
+  const { createMockUserToken } = await import('@firebase/util');
+  const { getModularInstance } = await import('@firebase/util');
+  await seed({ 'users/resource-admin': user('resource-admin', { userRole: 'missionAdmin', mission: 'm' }), 'users/resource-pastor': user('resource-pastor', { userRole: 'districtPastor', mission: 'm', district: 'd' }) });
+  const db = getModularInstance<import('firebase/firestore').Firestore>(dbFor('resource-admin') as unknown as { _delegate: import('firebase/firestore').Firestore });
+  const link = `https://tenant.sharepoint.com/folder?sharing=${'a'.repeat(1000)}`;
+  const fields = { id: 'cloud-folder', missionId: 'm', title: 'Cloud Folder', name: 'Cloud Folder', url: link, fileUrl: link, category: 'other', linkType: 'folder', fileName: '', fileSize: 0, description: '', tags: [], uploaderName: 'Mission Admin', uploadedBy: 'resource-admin', uploadedAt: serverTimestamp(), createdAt: serverTimestamp(), isActive: true };
+  const options = { projectId: 'demo-pastorpro-sync', databaseId: '(default)', getIdToken: async () => createMockUserToken({ sub: 'resource-admin', email: 'resource-admin@example.com', email_verified: true }, 'demo-pastorpro-sync'), commitUrl: `http://${process.env.FIRESTORE_EMULATOR_HOST}/v1/projects/demo-pastorpro-sync/databases/(default)/documents:commit` };
+  await saveResourceLink(db, 'cloud-folder', fields, null, options);
+  await assert.rejects(saveResourceLink(db, 'cloud-folder', fields, null, options), /already saved/i);
+  await env.withSecurityRulesDisabled(context => updateDoc(doc(context.firestore(), 'resources/cloud-folder'), { extension: { keep: true } }));
+  const original = (await getDoc(doc(db, 'resources/cloud-folder'))).data()!;
+  await saveAdminRecord(db, 'resources/cloud-folder', { description: 'Shared mission training folder' }, original);
+  const saved = (await getDoc(doc(db, 'resources/cloud-folder'))).data()!;
+  assert.equal(saved.fileUrl, link); assert.equal(saved.url, link); assert.equal(saved.category, 'other'); assert.deepEqual(saved.extension, { keep: true });
+  await assertSucceeds(getDoc(doc(dbFor('resource-pastor'), 'resources/cloud-folder')));
+  await assertFails(updateDoc(doc(dbFor('resource-pastor'), 'resources/cloud-folder'), { title: 'Changed', name: 'Changed', updatedAt: serverTimestamp() }));
+  await assertFails(updateDoc(doc(db, 'resources/cloud-folder'), { missionId: 'foreign', updatedAt: serverTimestamp() }));
+  for (const unsafe of ['file:///local/file.pdf', 'javascript:alert(1)', 'data:text/plain,test']) await assertFails(updateDoc(doc(db, 'resources/cloud-folder'), { url: unsafe, fileUrl: unsafe, updatedAt: serverTimestamp() }));
+  await assertFails(updateDoc(doc(db, 'resources/cloud-folder'), { linkType: 'upload', updatedAt: serverTimestamp() }));
+});

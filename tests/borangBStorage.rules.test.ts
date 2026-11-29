@@ -74,3 +74,11 @@ test('first React save creates a Flutter-readable month and allows later transac
   assert.equal(updated.membersEnd, 125);
   assert.equal((await getDoc(doc(db(), 'borang_b_reports/pastor_2026_11'))).data()?.month, raw.month);
 });
+
+
+test('Borang B creation retains its required date even though historical FAM dates may be null', { skip: !!process.env.FIRESTORE_RULES_FILE }, async () => {
+  const { assertFails } = await import('@firebase/rules-unit-testing');
+  await assertFails(setDoc(doc(db(), 'borang_b_reports/flutter-uuid'), { ...raw, createdAt: null }));
+  const { createdAt: _createdAt, ...missingDate } = raw;
+  await assertFails(setDoc(doc(db(), 'borang_b_reports/flutter-uuid'), missingDate));
+});

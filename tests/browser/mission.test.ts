@@ -10,6 +10,13 @@ test('mission summary filters reconciliation, exports scoped reports, preserves 
     await page.goto(`${process.env.REPORT_TEST_ORIGIN || 'http://127.0.0.1:3000'}/tests/fixtures/mission.html`);
     await page.getByRole('heading', { name: 'District Reconciliation' }).waitFor();
     assert.ok(await page.getByText('1 / 2 churches · 50% visible').isVisible());
+    await page.getByRole('button', { name: 'Export Excel', exact: true }).waitFor();
+    assert.ok(await page.getByText('MATCH', { exact: true }).count() >= 1);
+    await page.getByText('View amounts', { exact: true }).last().click();
+    assert.ok(await page.getByText('Treasurer tithe', { exact: true }).last().isVisible());
+    await page.getByLabel('Reconciliation status').selectOption('missing');
+    assert.ok(await page.getByRole('cell', { name: 'South District', exact: true }).isVisible());
+    await page.getByLabel('Reconciliation status').selectOption('all');
     await page.getByLabel('Search reconciliation').fill('South');
     const reconciliation = page.locator('section').filter({ has: page.getByRole('heading', { name: 'District Reconciliation' }) });
     assert.ok(await reconciliation.getByRole('cell', { name: 'South District', exact: true }).isVisible());
@@ -56,7 +63,7 @@ test('Union MAUM can print mission summaries without submission or edit controls
     const chunks: Buffer[] = [];
     for await (const chunk of stream!) chunks.push(Buffer.from(chunk));
     const contents = Buffer.concat(chunks).toString('latin1');
-    assert.ok(contents.includes('My Mission Reporting'));
+    assert.ok(contents.includes('My Ministry Reporting'));
     assert.ok(contents.includes('Sample Mission'));
     assert.ok(contents.includes('Treasurer totals'));
     assert.ok(contents.includes('100.00'));

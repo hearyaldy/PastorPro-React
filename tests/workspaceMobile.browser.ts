@@ -16,12 +16,12 @@ async function seed(path: string, data: Record<string, unknown>) {
 }
 before(async () => {
   assert.ok(process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_AUTH_EMULATOR_HOST, 'Run through the demo emulator command');
-  for (const role of ['super', 'pastor', 'union']) {
+  for (const role of ['super', 'pastor', 'union', 'treasurer', 'unassigned']) {
     const created = await fetch(`http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-mobile-fixture-key`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: `${role}@mobile.example.com`, password: 'Demo-mobile-only-123', returnSecureToken: true }) });
     const account = await created.json();
     assert.ok(account.localId, JSON.stringify(account));
     await fetch(`http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/projects/${project}/accounts:update`, { method: 'POST', headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' }, body: JSON.stringify({ localId: account.localId, emailVerified: true }) });
-    await seed(`users/${account.localId}`, { uid: account.localId, email: `${role}@mobile.example.com`, displayName: `${role} Mobile Tester`, userRole: role === 'super' ? 'superAdmin' : role === 'union' ? 'unionMAUM' : 'districtPastor', role: 'user', unionId: 'u', missionId: 'm', mission: 'm', districtId: 'd', district: 'd', regionId: 'r', churchId: 'c', isActive: true, isApproved: true, approvalStatus: 'approved', onboardingCompleted: true });
+    await seed(`users/${account.localId}`, { uid: account.localId, email: `${role}@mobile.example.com`, displayName: `${role} Mobile Tester`, userRole: role === 'super' ? 'superAdmin' : role === 'union' ? 'unionMAUM' : role === 'treasurer' ? 'churchTreasurer' : role === 'unassigned' ? 'user' : 'districtPastor', role: 'user', unionId: 'u', missionId: 'm', mission: 'm', districtId: role === 'unassigned' ? '' : 'd', district: role === 'unassigned' ? '' : 'd', regionId: 'r', churchId: role === 'unassigned' ? '' : 'c', isActive: true, isApproved: true, approvalStatus: 'approved', onboardingCompleted: true });
     if (role === 'pastor') await seed('borang_b_reports/mobile-report', { ...emptyBorangB(), id: 'mobile-report', userId: account.localId, userName: 'pastor Mobile Tester', missionId: 'm', districtId: 'd', churchId: 'c', month: '2026-11-01T00:00:00.000', status: 'draft', membersEnd: 120, bibleStudies: 4, baptisms: 3, createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z' });
   }
   await seed('unions/u', { name: 'Sample Union', code: 'SU', isActive: true });
@@ -31,6 +31,7 @@ before(async () => {
   await seed('churches/c', { name: 'Sample Church', churchName: 'Sample Church', missionId: 'm', districtId: 'd', regionId: 'r', memberCount: 120, isActive: true });
   await seed('departments/ministry', { name: 'Community Ministry', code: 'CM', missionId: 'm', isActive: true });
   await seed('staff/person', { fullName: 'Sample Pastor', missionId: 'm', districtId: 'd', churchId: 'c', isActive: true });
+  await seed('staff/mission-peer', { name: 'Mission Directory Peer', role: 'Pastor', missionId: 'm', districtId: 'other-district', isActive: true });
   for (const template of defaultDepartmentTemplates()) await seed(`department_report_templates/${template.id}`, { ...template, createdBy: 'fixture' });
   server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', '3002', '--strictPort', '--bypass-lock'], { stdio: 'inherit' });
   for (let i = 0; i < 60; i++) { try { if ((await fetch(origin)).ok) return; } catch {} await new Promise(resolve => setTimeout(resolve, 100)); }
@@ -63,18 +64,18 @@ test('mobile workspace buttons fit and remain usable across all navigation scree
     await page.getByRole('button', { name: 'Open navigation', exact: true }).waitFor({ timeout: 20000 });
     for (const width of [320, 390, 768]) {
       await page.setViewportSize({ width, height: 844 });
-      for (const label of ['Overview', 'My Mission', 'My Ministry', 'Pastoral Activities', 'Borang B Monthly', 'All Borang B', 'Financial & FAM', 'Quarterly Depts', 'Events & Calendar', 'Appointments & To-Do', 'Departments', 'Mission Resources', 'Report Form Builder', 'Admin Console', 'Staff, Requests & Audit', 'My Profile', 'Settings']) {
+      for (const label of ['Overview', 'My Ministry', 'Pastoral Activities', 'Borang B Monthly', 'All Borang B', 'Financial Reports', 'Quarterly Depts', 'Events & Calendar', 'Appointments & To-Do', 'Departments', 'Mission Resources', 'Report Form Builder', 'Admin Console', 'Staff, Requests & Audit', 'My Profile', 'Settings']) {
         console.log(`Checking ${width}px: ${label}`);
         try { await visit(page, label); } catch (error) { await page.screenshot({ path: '/private/tmp/pastorpro-mobile-navigation-failure.png' }); throw error; }
         inventory.push({ width, label, ...await inspect(page) });
         if (label === 'Borang B Monthly' && width === 390) await page.screenshot({ path: '/private/tmp/pastorpro-borang-audit.png', fullPage: true });
-        const tabs: RegExp[] = label === 'My Ministry' ? [/^District Churches/, /^Ministry Workflows$/]
+        const tabs: RegExp[] = label === 'My Ministry' ? [/^Reports$/, /^My Team$/, /^Directory$/]
           : label === 'All Borang B' ? [/^Submission Tracker$/]
           : label === 'Quarterly Depts' ? [/^Responses/]
           : label === 'Admin Console' ? [/^Unions \(/, /^Missions \(/, /^Regions \(/, /^Districts \(/, /^Churches \(/]
           : label === 'Staff, Requests & Audit' ? [/^Staff Directory \(/, /^Location Requests \(/, /^Audit Log$/] : [];
         for (const tab of tabs) {
-          await page.locator('main').getByRole('button', { name: tab }).click();
+          await page.locator('main').getByRole(label === 'My Ministry' ? 'tab' : 'button', { name: tab }).click();
           await page.waitForTimeout(80);
           inventory.push({ width, label: `${label}: ${tab.source}`, ...await inspect(page) });
         }
@@ -101,10 +102,11 @@ test('mobile dialogs keep their actions reachable and close correctly', { timeou
       ['My Ministry', 'Add Elder / Team Member', 'Ministry team member'],
       ['Events & Calendar', 'Add Event', 'Calendar event'],
       ['Departments', 'Add Department', 'Department details'],
-      ['Financial & FAM', 'New Financial Report', 'Financial report entry'],
+      ['Financial Reports', 'New Financial Report', 'Financial report entry'],
       ['My Profile', 'Request missing church or district', 'Profile details'],
     ]) {
       await visit(page, route);
+      if (route === 'My Ministry') await page.getByRole('tab', { name: 'My Team', exact: true }).click();
       await page.getByRole('button', { name: action, exact: true }).first().click();
       const dialog = page.getByRole('dialog', { name: title, exact: true });
       await dialog.waitFor();
@@ -268,7 +270,7 @@ test('page headings and navigation fit across themes, viewport widths and sideba
     const page = await browser.newPage({ viewport: { width: 390, height: 1000 } });
     await page.goto(`${origin}/tests/fixtures/workspace-mobile.html?role=super`);
     await page.getByRole('button', { name: 'Open navigation', exact: true }).waitFor();
-    const routes = ['Overview', 'My Mission', 'My Ministry', 'Pastoral Activities', 'Borang B Monthly', 'All Borang B', 'Financial & FAM', 'Quarterly Depts', 'Events & Calendar', 'Appointments & To-Do', 'Departments', 'Mission Resources', 'Report Form Builder', 'Admin Console', 'Staff, Requests & Audit', 'My Profile', 'Settings'];
+    const routes = ['Overview', 'My Ministry', 'Pastoral Activities', 'Borang B Monthly', 'All Borang B', 'Financial Reports', 'Quarterly Depts', 'Events & Calendar', 'Appointments & To-Do', 'Departments', 'Mission Resources', 'Report Form Builder', 'Admin Console', 'Staff, Requests & Audit', 'My Profile', 'Settings'];
     for (const width of [320, 390, 768, 1024, 1440]) {
       await page.setViewportSize({ width, height: 1000 });
       for (const theme of ['forest', 'navy', 'cobalt', 'burgundy', 'olive', 'dark']) {
@@ -292,5 +294,193 @@ test('page headings and navigation fit across themes, viewport widths and sideba
     }
     await writeFile('/private/tmp/pastorpro-heading-audit.json', JSON.stringify(results, null, 2));
     assert.deepEqual(results.filter((r: any) => r.overflow || r.headings.some((h: any) => h.clipped || h.size < 12)), []);
+  } finally { await browser.close(); }
+});
+
+
+test('combined ministry preserves scope across tabs and saves collections without exposing FAM', { timeout: 60000 }, async () => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
+    await page.goto(`${origin}/tests/fixtures/workspace-mobile.html?role=pastor`);
+    await page.getByRole('button', { name: 'Open navigation', exact: true }).waitFor();
+    await visit(page, 'My Ministry');
+    await page.getByLabel('Reporting district').waitFor();
+    assert.equal(await page.getByLabel('Reporting district').inputValue(), 'd');
+    assert.equal(await page.getByLabel('Reporting scope').inputValue(), 'district');
+    await page.getByRole('heading', { name: /^Sample District ·/ }).waitFor();
+    await page.getByLabel('Reporting month', { exact: true }).fill('2026-09');
+    await page.getByRole('tab', { name: 'My Team', exact: true }).click();
+    await page.getByRole('button', { name: 'Add Elder / Team Member', exact: true }).waitFor();
+    await page.getByRole('tab', { name: 'Directory', exact: true }).click();
+    await page.getByRole('button', { name: /^Churches \(/ }).click();
+    assert.ok(await page.getByRole('cell', { name: 'Sample Church', exact: true }).isVisible());
+    assert.equal(await page.getByLabel('Reporting month', { exact: true }).inputValue(), '2026-09');
+    await page.getByRole('tab', { name: 'Reports', exact: true }).click();
+    await page.getByLabel('Church for financial report').selectOption('c');
+    await page.getByRole('button', { name: 'Add / View / Edit Church Financial Report', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Sample Church · September 2026', exact: true });
+    await dialog.getByLabel('Tithe (RM)', { exact: true }).fill('123.45');
+    await dialog.getByLabel('Offerings (RM)', { exact: true }).fill('20');
+    await dialog.getByRole('button', { name: 'Save Financial Report', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Preview / Print Saved Report', exact: true }).waitFor();
+    assert.equal(await dialog.getByRole('button', { name: /FAM/ }).count(), 0);
+    assert.equal(await dialog.getByText(/Expenses|Opening Balance|Closing Balance/).count(), 0);
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+    await page.setViewportSize({ width: 320, height: 844 });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.getByRole('tab', { name: 'Overview', exact: true }).click();
+    assert.equal(await page.getByLabel('Reporting month', { exact: true }).inputValue(), '2026-09');
+    await page.screenshot({ path: '/private/tmp/pastorpro-combined-ministry.png', fullPage: true });
+    await visit(page, 'Financial Reports');
+    await page.getByRole('heading', { name: 'Sample Mission · Church Collections', exact: true }).waitFor();
+    await page.getByRole('cell', { name: 'Sample Church', exact: true }).waitFor();
+    assert.equal(await page.getByText(/FAM|Total Expenses|Closing Balance|Opening Balance/).count(), 0);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    const ledgerPdf = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Preview / Print Ledger', exact: true }).click();
+    await page.getByRole('button', { name: 'Download PDF', exact: true }).click();
+    const stream = await (await ledgerPdf).createReadStream();
+    const bytes: Buffer[] = []; for await (const chunk of stream!) bytes.push(Buffer.from(chunk));
+    const pdf = Buffer.concat(bytes).toString('latin1');
+    assert.ok(pdf.includes('143.45')); assert.equal(/FAM|Total Expenses|Closing Balance|Opening Balance/.test(pdf), false);
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
+    assert.equal(await page.getByRole('dialog', { name: 'Workspace navigation' }).getByRole('button', { name: 'My Mission', exact: true }).count(), 0);
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
+test('combined ministry keeps Union MAUM read-only without personal team access', { timeout: 30000 }, async () => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await page.goto(`${origin}/tests/fixtures/workspace-mobile.html?role=union`);
+    await page.getByRole('button', { name: 'Open navigation', exact: true }).waitFor();
+    await visit(page, 'My Ministry');
+    assert.equal(await page.getByRole('tab', { name: 'My Team', exact: true }).count(), 0);
+    await page.getByRole('tab', { name: 'Reports', exact: true }).click();
+    await page.getByRole('heading', { name: 'District Reconciliation', exact: true }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Add / View / Edit Church Financial Report', exact: true }).count(), 0);
+  } finally { await browser.close(); }
+});
+
+
+test('combined ministry keeps treasurers church-scoped and unassigned users out of the directory', { timeout: 30000 }, async () => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true });
+  try {
+    for (const role of ['treasurer', 'unassigned']) {
+      const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+      await page.goto(`${origin}/tests/fixtures/workspace-mobile.html?role=${role}`);
+      await page.getByRole('button', { name: 'Open navigation', exact: true }).waitFor();
+      await visit(page, 'My Ministry');
+      if (role === 'treasurer') {
+        await page.getByLabel('Reporting church').waitFor();
+        await page.waitForFunction(() => (document.querySelector('[aria-label="Reporting church"]') as HTMLSelectElement)?.value === 'c');
+        assert.equal(await page.getByLabel('Reporting scope').inputValue(), 'church');
+        assert.deepEqual(await page.getByLabel('Reporting scope').locator('option').evaluateAll(options => options.map(option => (option as HTMLOptionElement).value)), ['church']);
+        await page.getByRole('heading', { name: /^Sample Church ·/ }).waitFor();
+      } else {
+        await page.getByText('A district or church assignment is required for broader reporting.', { exact: false }).waitFor();
+        await page.getByRole('tab', { name: 'My Team', exact: true }).click();
+        assert.equal(await page.getByRole('button', { name: 'Add Elder / Team Member', exact: true }).isEnabled(), false);
+        await page.getByRole('tab', { name: 'Directory', exact: true }).click();
+        await page.getByRole('button', { name: /^Churches \(/ }).click();
+        assert.equal(await page.getByRole('cell', { name: 'Sample Church', exact: true }).count(), 0);
+      }
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});
+
+ test('pastor church details save within district and official staff scope is explicit', { timeout: 45000 }, async () => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
+    await page.goto(`${origin}/tests/fixtures/workspace-mobile.html?role=pastor`);
+    await page.getByRole('button', { name: 'Open navigation', exact: true }).waitFor();
+    await visit(page, 'My Ministry');
+    await page.getByRole('tab', { name: 'Directory', exact: true }).click();
+    await page.getByRole('button', { name: /^Churches \(/ }).click();
+    await page.getByRole('button', { name: 'Sample Church', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Sample Church · Church Details', exact: true });
+    await dialog.getByRole('button', { name: 'Edit Church Details', exact: true }).click();
+    await dialog.getByLabel('Elder Name', { exact: true }).fill('District Elder');
+    await dialog.getByLabel('Elder Email', { exact: true }).fill('elder@example.com');
+    await dialog.getByLabel('Elder Phone', { exact: true }).fill('+60123456789');
+    await dialog.getByLabel('Address', { exact: true }).fill('District Church Address');
+    await dialog.getByLabel('Church Status', { exact: true }).selectOption('company');
+    await dialog.getByRole('button', { name: 'Save Church Details', exact: true }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    await page.getByRole('button', { name: 'Sample Church', exact: true }).click();
+    await dialog.getByText('District Elder', { exact: true }).waitFor();
+    assert.equal(await dialog.getByRole('link', { name: 'elder@example.com' }).getAttribute('href'), 'mailto:elder%40example.com');
+    assert.equal(await dialog.getByRole('link', { name: '+60123456789' }).getAttribute('href'), 'tel:+60123456789');
+    await page.screenshot({ path: '/private/tmp/pastorpro-district-church-details.png', fullPage: true });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+    await page.getByRole('button', { name: /^Staff & Pastors \(/ }).click();
+    assert.equal(await page.getByRole('cell', { name: 'Mission Directory Peer', exact: true }).count(), 0);
+    await page.getByLabel('Staff Directory Scope', { exact: true }).selectOption('mission');
+    await page.getByRole('cell', { name: 'Mission Directory Peer', exact: true }).waitFor();
+    await page.getByLabel('Staff Directory Scope', { exact: true }).selectOption('district');
+    assert.equal(await page.getByRole('cell', { name: 'Mission Directory Peer', exact: true }).count(), 0);
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
+test('resource links publish cloud folders documents and videos for mission readers', { timeout: 60000 }, async () => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true });
+  try {
+    const admin = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const errors: string[] = []; admin.on('pageerror', error => errors.push(error.message));
+    await admin.goto(`${origin}/tests/fixtures/workspace-mobile.html?role=super`);
+    await admin.getByRole('button', { name: 'Open navigation', exact: true }).waitFor();
+    await visit(admin, 'Mission Resources');
+    await admin.getByText(/All files must be hosted online/).waitFor();
+    for (const [title, type, url, action] of [
+      ['Google Training Folder', 'folder', 'https://drive.google.com/drive/folders/demo?usp=sharing', 'Open folder'],
+      ['OneDrive Mission Folder', 'folder', 'https://1drv.ms/f/demo?token=preserved', 'Open folder'],
+      ['Mission Training Video', 'video', 'https://www.youtube.com/watch?v=demo', 'Watch video'],
+      ['Mission Training Document', 'document', 'https://docs.google.com/document/d/demo/edit?usp=sharing', 'Open document'],
+    ]) {
+      await admin.getByRole('button', { name: 'Add resource link', exact: true }).click();
+      const editor = admin.getByRole('dialog', { name: 'Resource link editor', exact: true });
+      await editor.getByLabel('Resource title', { exact: true }).fill(title);
+      await editor.getByLabel('Resource link type', { exact: true }).selectOption(type);
+      await editor.getByLabel('Resource URL', { exact: true }).fill(url);
+      await editor.getByLabel('Resource assigned mission', { exact: true }).selectOption('m');
+      await editor.getByLabel('Resource description', { exact: true }).fill('Cloud-hosted mission training materials');
+      await editor.getByRole('button', { name: 'Save resource link', exact: true }).click();
+      await editor.waitFor({ state: 'hidden' });
+      const card = admin.getByRole('article').filter({ has: admin.getByRole('heading', { name: title, exact: true }) });
+      await card.getByRole('link', { name: action, exact: true }).waitFor();
+      assert.equal(await card.getByRole('link', { name: action, exact: true }).getAttribute('href'), url);
+    }
+    await admin.getByLabel('Resource type', { exact: true }).selectOption('folder');
+    assert.equal(await admin.getByRole('article').count(), 2);
+    const card = admin.getByRole('article').filter({ has: admin.getByRole('heading', { name: 'OneDrive Mission Folder', exact: true }) });
+    await card.getByRole('button', { name: 'Edit resource', exact: true }).click();
+    const editor = admin.getByRole('dialog', { name: 'Resource link editor', exact: true });
+    assert.equal(await editor.getByLabel('Resource link type', { exact: true }).inputValue(), 'folder');
+    await editor.getByLabel('Resource description', { exact: true }).fill('Updated cloud folder description');
+    await editor.getByRole('button', { name: 'Save resource link', exact: true }).click();
+    await editor.waitFor({ state: 'hidden' });
+    await card.getByText('Updated cloud folder description', { exact: true }).waitFor();
+    await admin.screenshot({ path: '/private/tmp/pastorpro-cloud-resources-mobile.png', fullPage: true });
+    assert.ok(await admin.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await admin.setViewportSize({ width: 1440, height: 900 });
+    await admin.screenshot({ path: '/private/tmp/pastorpro-cloud-resources-desktop.png', fullPage: true });
+    const reader = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    await reader.goto(`${origin}/tests/fixtures/workspace-mobile.html?role=pastor`);
+    await reader.getByRole('button', { name: 'Open navigation', exact: true }).waitFor();
+    await visit(reader, 'Mission Resources');
+    await reader.getByRole('heading', { name: 'Google Training Folder', exact: true }).waitFor();
+    assert.equal(await reader.getByRole('button', { name: 'Add resource link', exact: true }).count(), 0);
+    assert.equal(await reader.getByRole('button', { name: 'Edit resource', exact: true }).count(), 0);
+    assert.equal(await reader.getByRole('link', { name: 'Open folder', exact: true }).count(), 2);
+    assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });

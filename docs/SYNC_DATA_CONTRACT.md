@@ -143,8 +143,8 @@ layouts follow Flutter; see `STATISTICS_PRINT_PARITY.md`.
 Collections: `financial_reports` and `fam_data`. Financial ownership:
 `submittedBy`; access also follows the assigned church and mission.
 
-- Financial `month` is a Firestore timestamp for the month's first day;
-  `year` is numeric. React currently writes a numeric month.
+- New collection reports use Flutter's timestamp month and numeric year. Existing
+  numeric-month React records retain that representation during collection-only edits.
 - Flutter stores `tithe`, `offerings`, `specialOfferings`, receipt-number
   ranges, and `customFinanceTypes`. React's combined-budget, mission-offering,
   local-offering, and singular `specialOffering` fields need explicit mapping
@@ -165,17 +165,135 @@ Collections: `financial_reports` and `fam_data`. Financial ownership:
 Read/print compatibility is implemented in `reportViews.ts` and
 `reportDocuments.ts`: calendar-month timestamps, canonical offering totals,
 custom finance labels, approved status/history, and FAM lookup by reportId.
-Canonical Flutter financial records are previewable/printable. The financial
-ledger's older combined financial/FAM editor remains blocked for canonical
-records. My Mission now has a separate canonical main-report editor: Flutter
-Timestamp month/created/submitted/updated dates, canonical custom labels and
-history, actual-document lookup, conditional creation, transactional stale-edit
-protection, unknown-field preservation and approved-record read-only handling.
-It does not modify FAM records. Its storage tests pass against both local root
-rules and the saved deployed-rules snapshot.
+Canonical Flutter financial records are previewable/printable. The web ledger
+and My Ministry now use the same collection-only editor and aggregation policy.
+New reports use Flutter timestamp months, canonical offerings/custom labels,
+receipt ranges, actual-document lookup, conditional creation and revision-checked
+updates. Numeric-month legacy reports edit their original offering breakdown and
+retain their IDs, expense metadata, FAM links and all unedited fields. Existing
+legacy admin approval remains supported; canonical approvals continue through
+the existing mobile workflow. Approved reports remain read-only in this editor.
 
-Pending: complete ledger/FAM writer replacement, atomic financial/FAM updates,
-real signed-in round trips, and a shared first-create protocol with Flutter.
+**Current user decision — 2026-11-29:** FAM bookkeeping is outside the web app's
+scope. Web navigation, entry forms, summaries, CSV/Excel and collection PDFs no
+longer expose FAM, operating expenses or opening/closing balances. Web collection
+saves never query, create, update or delete `fam_data`, and do not change existing
+`totalExpense`/`famId` metadata. Existing FAM records, historical formatting/storage
+helpers and mobile records are preserved. The Flutter treasurer form also no
+longer links to FAM; its dormant historical form/model are retained. There is no
+migration or deletion.
+The previously added standalone web FAM editor was removed from the interface.
+
+## Current collection calculation policy — 2026-11-29
+
+This supersedes the gaps in the historical audit below for the implemented
+collection views; it does not establish production-record verification.
+
+- Collection = tithe + offerings + special offerings + custom amounts, summed in
+  cents. Borang B is a separate comparison source; expenses/FAM never contribute.
+- Choose one report per church/year/month **before scope or visible filters**:
+  approved/verified first, then submitted, then draft; within a status choose the
+  latest updatedAt/createdAt and use document ID as a deterministic tie-breaker.
+  Draft-only totals remain visible with an explicit provisional notice.
+- Validate the chosen report against the available church/district/mission
+  directory. Infer missing assignment fields only when that hierarchy is
+  unambiguous. Conflicting or unavailable assignments are excluded with review
+  notices; do not rewrite historical records or guess a moved church's history.
+  With the same authorized records, collection reports follow one common policy
+  across mission, district, church and the ledger, so filtered copies cannot
+  restore an older duplicate that the mission total excluded.
+- Monthly and district percentage differences both use the larger comparable
+  amount. Both allow 1% at RM 10+ and RM 0.01 below RM 10. Cancelling tithe/offering
+  field differences are still flagged explicitly. Special/custom amounts are
+  excluded from Treasurer/Borang B reconciliation on both clients.
+- React's unified ledger reuses `prepareFinancialReports`/`financialTotals` and
+  the canonical/legacy collection-only writer instead of the older mixed FAM
+  batch editor. Existing limited/cached/denied reads remain disclosed. Restricted
+  leadership editor lookups use existing mission-and-church predicates; updates
+  read the exact existing document, with no broader financial-read permission.
+- Flutter's `collection_totals.dart` shares status preference, cent arithmetic,
+  custom totals, validation and tolerance logic with its mission reporting and
+  financial dashboard/all-report tabs. District sources combine allowed district
+  and church queries before choosing reports; all filtering follows selection.
+  This retains existing security boundaries; a denied source remains an error.
+- No automatic tithe/remittance percentages, institutional fund splits or
+  consolidated bank balances have been introduced.
+
+Pending: inspect real stored assignments/duplicates, signed-in cross-client round
+trips and a shared first-create/revision protocol with Flutter. Query permissions
+still constrain which records can be discovered. No security rules were deployed.
+
+## Finance calculation audit — 2026-11-29
+
+Reviewed React's combined workspace aggregation/listeners, canonical readers and
+FAM storage, the separate FinancialReportsPage summary, and Flutter's active
+mission/district/church loaders and stream aggregation. Source/fixture review
+only; actual stored records and deployed permissions were not inspected.
+
+- All three React scopes independently sum `financial_reports`; no district or
+  mission balance documents are added, and there is no automatic allocation of
+  church income into district/mission shares. Tithe is an entered amount. The
+  older ledger's “Tithe (10%)” fund name is a label, not a percentage formula.
+- Collection = tithe + offerings + specialOfferings + customFinanceTypes amounts.
+  Prefer canonical `offerings`; only if absent, sum combinedBudget,
+  missionOffering and localChurchOffering. Prefer canonical specialOfferings over
+  singular specialOffering. Recalculate totalIncome rather than trust its saved
+  value. Workspace aggregation rounds component amounts to cents before summing.
+- Mission includes matching mission reports. District prefers report.districtId,
+  falling back to the church's district if absent, then an owned unassigned legacy
+  report can fall back to the owner's assigned district. Church requires the
+  exact report.churchId. Data access and retrieval can make any total partial.
+- Monthly figures use only the selected month/year; YTD is January through that
+  month in the selected year. Timestamp months are read in Asia/Kuala_Lumpur.
+- Draft, submitted and approved/verified reports are all included. Duplicates
+  use latest updatedAt, then createdAt, with a stable ID tie-breaker; there is no
+  approval-status preference. Keys are church/year/month for finance and
+  user/year/month for Borang B. Query overlaps are also merged by document ID.
+- Borang B is a comparison source, never an extra contribution to collection.
+  Comparable total is tithe + offerings on both sides, excluding special/custom.
+  Difference = Treasurer - Borang B. Monthly indicator percentage divides the
+  absolute difference by Borang B; district percentage divides by the larger
+  comparable total. District flags exceed 1% at RM 10+ or RM 0.01 below RM 10;
+  cancelling tithe/offering differences above RM 0.01 are field mismatches.
+  Therefore a monthly DIFF can coexist with a district Match within tolerance.
+- Canonical FAM income/expenses/net are separate from collection; net is FAM
+  income minus FAM expenses. There is no consolidated FAM/net/balance rollup in
+  the combined mission/district/church dashboard. The older array-based ledger
+  additionally calculates closingBalance = openingBalance + funds - expenses.
+
+Reproduced with invented records using actual readers and aggregation functions:
+
+| Fixture | Mission monthly | District 1 | District 2 | Church A | Mission YTD |
+| --- | --- | --- | --- | --- | --- |
+| Consistent assignments; Nov A=128, B=240, C=360; Jan A=120 | 728 | 368 | 360 | 128 | 848 |
+
+Confirmed gaps, **not fixed by this calculation audit**:
+
+1. Scope filtering precedes duplicate selection. Two copies for the same church
+   and November, old in District 1=120 and latest in District 2=240, produce
+   Mission=240 but separate District views=120+240. A single report with a district
+   conflicting with its church is also attributed inconsistently between views.
+   Define authoritative assignment/history policy before changing calculations.
+2. The older FinancialReportsPage sums filtered rows without the workspace's
+   church/month deduplication. The same conflicting-copy fixture totals 360 in
+   its raw summary versus 240 in the combined workspace.
+3. Canonical FAM saves update only fam_data. The older financial summary reads
+   parent financial_reports.totalExpense (missing becomes zero), so it can omit
+   FAM expenses or retain a stale expense value. It must not be presented as a
+   consolidated balance without a compatible expense reader/rollup.
+4. Flutter's mission/district services and all YTD dashboard loops omit custom
+   finance amounts, while React includes them. Flutter's initial church monthly
+   `totalFinancial` includes custom amounts, but its stream cache later excludes
+   them. Flutter's monthly headline comparison includes special offerings, unlike
+   its district reconciliation and React's comparable-total calculation.
+5. Draft inclusion and latest-record selection can let a later draft replace an
+   approved duplicate. This is current behavior, not an approved-only report.
+   Exact-field queries can also omit legacy mission aliases despite alias-aware
+   in-memory filtering; successful queries alone do not verify record completeness.
+
+Validation: existing mission reporting unit tests pass 9/9; normal and conflicting
+assignment fixtures executed directly and produced the figures above. No app code,
+financial policy, rules, production data or Flutter files changed in this audit.
 
 ## Quarterly department reports
 
@@ -300,3 +418,73 @@ React-side concurrency safeguard; Flutter's independently changing writers still
 require coordination. Root rules and the new administrator account-cleanup
 callable are source changes only and require a reviewed deployment. No live data
 contract verification or production migration was performed.
+
+
+## District pastor parity additions (local, 2026-11-29)
+
+The user authorized fixing the district-pastor access comparison gaps. Existing
+Flutter field names and assignments remain the baseline. No deployment or live
+record migration was performed.
+
+- React church details display address/status, membership and elder contacts,
+  with telephone/email links. Assigned district pastors can update only name/
+  churchName, address, elderName/elderEmail/elderPhone, status, memberCount and
+  updatedAt. Name aliases are synchronized. Updates merge against the exact
+  source revision and reject stale edits; historical unknown fields, nullable
+  dates, ownership, treasurer and hierarchy assignments are preserved. The new
+  local rules require an active approved authoritative pastor role, matching
+  mission/district and server update time. Creation/deletion and hierarchy moves
+  are not granted to pastors.
+- Official staff directory scope defaults to the selected district, with an
+  explicit mission-wide read option for assigned pastors, matching Flutter My
+  Ministry's mission staff stream. Reads use the existing mission query; no new
+  read-rule grants were introduced. This does not grant official staff edits
+  or change the separate personal ministry_team feature.
+- The shared React financial-submission capability now includes district pastors;
+  sidebar/overview no longer need role-specific exceptions. Scoped reporting and
+  backend rules still determine which church reports can actually be written.
+- Numeric legacy finance updates now have a district-pastor branch in local rules,
+  requiring matching parent-church district/mission and preserving report identity,
+  assignment, submitter, expenses and historical FAM links. Only collection values,
+  totalIncome, notes, history, draft/submitted status and server updatedAt may
+  change. Canonical and numeric approved reports remain read-only for pastors;
+  approval authority is not extended. Existing admin legacy approval is retained.
+- Flutter staff/district mutation controls that exceed its local backend rights
+  are not implemented as React permissions. Flutter financial approval and legacy
+  metadata-derived roles remain unresolved policy/account reconciliation items.
+
+Rules updates require a separately authorized release before these writes become
+available against production. Live assignment/schema and cross-client verification
+remain pending in the synchronization tracker.
+
+
+## Cloud resource links (local, 2026-11-29)
+
+The user requested a link-only Mission Resources library: admins publish Google
+Drive/OneDrive folders, individual online documents, videos or other hosted links.
+All content must already be hosted online; PastorPro stores metadata and sharing
+URLs without uploading files, mounting cloud accounts, indexing folders or
+changing provider sharing permissions.
+
+- Retain Flutter resources name/fileUrl/uploadedAt, category enum, fileName,
+  fileSize, uploader identity and tags. Continue synchronizing React aliases
+  title/url/createdAt; edits retain unknown fields and reject stale revisions.
+- Add optional linkType metadata (folder/document/video/link). A folder stores
+  category=other plus linkType=folder so Flutter's existing enum remains valid;
+  Flutter can open the same fileUrl and preserves additive metadata in updates.
+  Existing records without linkType retain their category and remain readable.
+- Infer provider labels from the URL hostname. Preserve path, query and sharing
+  tokens; never fetch contents or store OAuth credentials. Resource actions open
+  the provider in a new tab. The host's authentication/sharing still applies.
+- Validate HTTP(S) sharing URLs, rejecting local file/data/javascript/blob links
+  and URLs containing credentials. Increase the local resource URL limit from
+  500 to 2,048 characters for long cloud sharing links; validate optional linkType
+  in local rules. Existing mission-scoped admin/editor writes and read access
+  stay intact; no read permissions are expanded.
+- New links use an exists:false conditional commit with server timestamps;
+  mission admins cannot read missing resource documents to start a transaction.
+  Reuse the chosen ID on retries to avoid overwriting/duplicating a saved link.
+  Existing link edits retain transactional source-revision comparison. No local
+  file upload or deletion of provider-hosted content is implemented.
+
+Production rule deployment and live cross-client checks remain separate work.

@@ -1,7 +1,7 @@
 # React and Flutter synchronization fix plan
 
 Created: 2026-11-27 (Asia/Bangkok)
-Last updated: 2026-11-28 (Asia/Bangkok)
+Last updated: 2026-11-29 (Asia/Bangkok)
 
 ## Objective and decisions
 
@@ -126,7 +126,8 @@ components. Preserve fields that React does not edit. Implement in this order:
       other existing statistics, and document identifiers.
 - [ ] Financial reports: align timestamp months, offering fields, report statuses,
       receipt/custom finance fields, and edit-history structure.
-- [ ] FAM: align named income and expense fields, report linkage, and totals.
+- [x] FAM scope decision: exclude bookkeeping from the web interface and totals;
+      preserve existing records and mobile compatibility without a web FAM writer.
 - [ ] Quarterly reports: align department identifiers, document IDs, nested
       fields, and age groups; define how React's additional departments coexist.
 - [ ] Verify bidirectional reading and writing for each module using fixtures
@@ -200,6 +201,47 @@ with a concrete explanation. Mark Complete only when all completion requirements
 for that phase are verified. Reopen a completed phase if a regression is found.
 
 ## Change log
+
+- 2026-11-29: Implemented the user's collection-only scope decision. Removed FAM
+  web entry points, mixed ledger editor, expense/balance summaries and FAM export
+  dependency while preserving stored records. Unified ledger and ministry
+  selection/amount calculations, added assignment quarantine, preferred approved
+  duplicates before filtering, labelled draft-only totals, and aligned comparison
+  percentages/tolerance. Fixed Flutter custom/YTD calculations and applied the
+  shared collection policy to mission reporting and financial tabs. Existing
+  Flutter changes remain intact. See the collection-only implementation checkpoint
+  for final checks and limits. No migration, production data write or deployment.
+
+- 2026-11-29: Audited finance calculations for mission, district and church
+  scopes, the older financial ledger and Flutter. Recorded formulas, period and
+  status policy, deduplication, Borang B comparison percentages and separate FAM
+  totals in `SYNC_DATA_CONTRACT.md` (Finance calculation audit). Existing reporting
+  unit tests pass 9/9; direct fixtures verify normal 728=368+360 rollup and reproduce
+  conflicting-copy Mission=240 versus District views=120+240 / ledger=360. Also
+  identified missing/stale canonical FAM expenses in the older ledger summary and
+  Flutter custom-total inconsistencies. Documentation-only audit; actual stored
+  records remain unverified and no phases were completed or policies changed.
+
+- 2026-11-29: Combined My Mission and My Ministry into one My Ministry workspace
+  with shared scope/month selection and Overview, Reports, My Team and Directory.
+  Added remaining Flutter comparison/detail/sort/filter/category-share controls,
+  touch report refresh and direct canonical FAM editing. Preserved personal team
+  ownership, district-wide entries and Union read-only access; removed arbitrary
+  mission/all-church assignment fallbacks. Added parent-scoped local FAM rules,
+  transaction conflicts/duplicate guards and compatibility documentation. See
+  the combined workspace checkpoint below for final validation and remaining work.
+  No production writes, migrations, deployment or Flutter changes.
+
+- 2026-11-29: Recompared current React My Mission and Flutter's active screen,
+  linked financial form, aggregation and report listeners. Updated
+  `MY_MISSION_COMPARISON.md` with remaining monthly percentage/status indicators,
+  on-screen district source breakdown, priority sorting/combined filters,
+  category percentage presentation, direct compatible FAM workflow and mobile
+  refresh gesture differences. Recorded custom/special total, duplicate-record,
+  source-count unit and staff-scope differences separately from missing features.
+  Existing mission reporting unit tests pass 7/7. Documentation-only review;
+  live accounts, production records, browser checks and cross-client saves were
+  not verified. No phase marked complete; no app, Flutter or backend changes.
 
 - 2026-11-28: Compared Flutter's active ImprovedAdminDashboard, utilities and
   linked management screens with the current React working tree. Recorded missing
@@ -1223,3 +1265,420 @@ visible staff name. No data or permission changes were made.
       16px side padding instead of the previous centered 780px column.
 
 Presentation only; report fields, validation, permissions and saved data unchanged.
+
+
+## Combined My Ministry workspace — 2026-11-29
+
+- [x] One sidebar entry with Overview, Reports, My Team and Directory; retain
+      old My Mission navigation as an alias and its component export.
+- [x] Share selected mission, reporting scope and period across tabs. Preserve
+      role defaults, assignment restrictions and Union observer read-only access.
+      Reconcile selections after asynchronous hierarchy loading so the displayed
+      selector and the effective report scope cannot disagree.
+- [x] Consolidate organization counts/report status and retain personal team
+      CRUD, district-wide entries, workflow shortcuts, directory and printing.
+- [x] Add monthly percentage/status indicators and on-screen district source
+      breakdowns, combined filters and priority sorting.
+- [x] Show Special and Custom separately with collection shares; retain existing
+      calculation contracts instead of silently copying Flutter inconsistencies.
+- [x] Add report refresh gesture with explicit button fallback.
+- [x] Add direct canonical Flutter FAM editing with existing-ID lookup, named
+      amounts/ISO dates, unknown-field preservation, parent/revision checks,
+      duplicate/legacy-format guards and approved-report lock.
+- [x] Add local FAM rules following the linked parent report's permissions.
+- [x] TypeScript, production build and diff whitespace checks pass. All 47 unit
+      tests and all 57 root rules/storage tests pass. Saved deployed-rules
+      financial/FAM compatibility: 6 pass, 1 root-only permission test explicitly
+      skipped because that legacy snapshot has broader FAM permissions.
+- [x] Existing reporting browser checks: 2 pass (filters, source details,
+      Excel/PDF, partial-data labels and Union read-only exports).
+- [x] Six existing workspace browser scenarios passed during this session,
+      including 480 route/theme/width heading combinations. After final edits,
+      the mobile navigation/dialog checks and all 3 new combined-page scenarios
+      were rerun: 5/5 pass. They cover shared period/scope across tabs, actual
+      asynchronous pastor assignment, canonical main/FAM saves, single sidebar
+      entry, Union read-only access, treasurer church scope and unassigned users.
+- [x] Visually inspect the final 320px combined overview screenshot; district
+      heading, personal Borang B status, wrapping tabs and controls fit correctly.
+- [ ] Exercise the touch refresh gesture on a physical mobile browser; the
+      explicit button, listener refresh and responsive layout are browser-checked.
+- [ ] Inspect representative stored records and perform actual signed-in
+      Flutter → React → Flutter round trips, including FAM and offline conflicts.
+- [ ] Align Flutter's unconditional/UUID first-save behavior with a shared
+      conflict/create protocol; React's transactions cannot enforce that client.
+- [ ] Replace the remaining older financial ledger/FAM writer and determine any
+      required coordinated rules/index release separately.
+
+Phases 1, 3, 4 and 5 remain in progress. This change does not authorize deployment
+of the broader root rules or a production data migration.
+
+
+Implementation files: `src/pages/MyMinistryPage.tsx` (combined workspace),
+`MyMissionPage.tsx` (compatibility export), `components/MinistryTeamPanel.tsx`,
+`MissionReportingDashboard.tsx`, `MissionFinancialEditor.tsx`,
+`MissionFamEditor.tsx`, `lib/missionReporting.ts`, `lib/famStorage.ts`, app/sidebar
+navigation, contextual financial-page copy and local `firestore.rules`.
+The test-only mobile entry now redirects conditional-create REST traffic to the
+same demo emulator as SDK traffic; it does not use production data. The initial
+new save-flow test exposed that missing test redirect, which was corrected.
+Visual inspection additionally exposed an asynchronous district-default mismatch;
+the final browser scenario asserts the effective district heading and selection.
+The first local FAM rules iteration exceeded the evaluation limit on permitted
+writes; role checks were reduced, and all final positive/negative tests pass.
+Existing Vite native-config/bundle-size warnings remain. No Flutter files or
+existing Flutter working-tree changes were modified.
+
+
+## Finance calculation audit follow-up — 2026-11-29
+
+- [x] Trace mission/district/church scope, month/YTD, status, offering, duplicate,
+      reconciliation and FAM calculation paths in both clients.
+- [x] Verify ordinary rollup with actual aggregation code using invented records;
+      run existing mission reporting unit tests (9/9 pass).
+- [x] Reproduce the conflicting-assignment duplicate rollup defect and record
+      older-ledger duplicate and canonical-FAM expense-summary differences.
+- [ ] Verify actual stored report assignments, duplicate histories and FAM links.
+- [x] Define and implement selection before scope: approval/status priority,
+      directory validation, explicit assignment quarantine and shared ledger sums.
+- [x] User decided to exclude FAM and operating expense/balance summaries from
+      the web app; preserve historical records instead of adding a FAM rollup.
+- [x] Align custom collection totals and comparison percentage/tolerance logic
+      in Flutter and React, with local regression fixtures and build checks.
+
+No calculation implementation, production data or permissions changed during
+this audit. Existing phase statuses and deployment restrictions remain in force.
+
+
+## Collection-only implementation — 2026-11-29
+
+- [x] Remove FAM from web navigation, authentication/dashboard copy, forms,
+      summary cards and CSV/Excel/collection PDFs, and remove the remaining
+      Flutter treasurer-form entry point. Preserve stored FAM records.
+- [x] Replace the mixed financial/FAM batch writer with the shared collection
+      editor; preserve legacy offering breakdowns, IDs, approval workflow,
+      expense metadata, unknown fields and linked FAM during financial edits.
+- [x] Use approved > submitted > draft selection before scope filtering and
+      quarantine conflicting/unavailable assignments with visible review notices.
+- [x] Use one shared ledger/mission/district/church collection formula and the
+      same cent arithmetic; drafts are explicitly provisional, not approved totals.
+- [x] Use the larger comparable amount and one tolerance for both monthly and
+      district comparisons; explain cancelling field mismatches.
+- [x] Fix Flutter custom totals, preferred-record selection, district church-query
+      merging and validation in the mission screen and both financial tabs.
+- [x] Preserve existing financial-read permissions. Restricted leadership
+      collection lookups use mission+church queries, and edits fetch the exact
+      selected document. Move the existing canonical timestamp guard earlier in
+      the local rules to avoid an evaluation-limit failure on numeric legacy edits;
+      all original authorization/validation predicates remain required.
+- [x] React TypeScript and production build pass; all 50 unit tests pass.
+- [x] All 60 root rules/storage tests pass, including canonical/legacy
+      collection-only edits, unchanged linked FAM/expense metadata, admin legacy
+      approval and required Borang B creation dates. The accidental local
+      nullable-date relaxation from earlier FAM work was removed; it was never
+      deployed. No read permissions were expanded.
+- [x] Saved deployed-rules financial compatibility: 7 pass, 2 root-only checks
+      explicitly skipped (local isolation policy and numeric legacy writer).
+- [x] Four existing report browser checks pass (responsive reports, filters,
+      Excel/PDF downloads and Union read-only summaries).
+- [x] Full workspace browser run: 8/9 initially passed, including all 480 heading
+      combinations. The remaining test exposed the missing pastor sidebar route
+      to an already-supported scoped financial page. After adding that link,
+      reran mobile navigation/dialogs and all 3 combined scenarios: 5/5 pass.
+      The collection-only ledger and its PDF contain no FAM/expense/balance
+      sections; existing pastor/treasurer/unassigned/Union scope checks pass.
+- [x] Flutter's 3 focused collection tests and local web build pass. Targeted
+      analysis reports no errors; warning/info findings remain in existing screen
+      code. The new helper and its test are checked separately. Existing wasm
+      dry-run warnings are separate from the successful JavaScript web build.
+- [x] Both repositories pass diff whitespace checks; pre-existing and concurrent
+      unrelated Flutter working-tree edits were preserved.
+- [ ] Inspect production assignment histories and perform real signed-in/offline
+      cross-client saves. Flutter first-create/unconditional-save alignment and
+      any coordinated release remain separate, unfinished sync-plan work.
+
+Automatic approval review rejected a proposed parent-church financial-read
+expansion for leadership (including conflicting legacy assignments), citing its
+security boundary and blast radius. That expansion was not applied or retried.
+The implementation uses the existing authorized reads instead; no read rules or
+role grants were expanded. Production permissions can still limit discovery of
+legacy records, and no production migration or deployment was performed.
+
+
+Current implementation files additionally include React `FinancialReportsPage`,
+`MissionFinancialEditor`, `financialStorage`, `missionReporting`, finance sidebar
+and overview/auth copy, with focused rules/unit/browser regression tests. Flutter
+changes are limited to `lib/utils/collection_totals.dart`,
+`lib/screens/my_mission_screen.dart`, `lib/services/financial_report_service.dart`,
+`lib/screens/admin/financial_reports_screen.dart`,
+`lib/screens/admin/financial_reports_all_tab.dart`,
+`lib/screens/treasurer/financial_report_form.dart` and
+`test/collection_totals_test.dart`. The user-visible web FAM editor was removed;
+internal historical storage/formatting support remains. The Flutter treasurer
+form no longer exposes FAM, while its dormant historical form/model are retained.
+
+Financial review flags are deliberately unresolved records, not guessed assignment
+repairs. Totals agree for the same authorized records and filters; different
+permissions, unresolved legacy histories and unavailable data still require the
+live baseline/round-trip work in Phases 1 and 7. All broad phase statuses remain
+unchanged. No production writes, stored-record migration or deployment occurred.
+
+
+## Financial report action toolbar — 2026-11-29
+
+- [x] Give Preview/Print, CSV, Excel and New Financial Report a dedicated action
+      row below the mission heading, avoiding the shared toolbar's column layout.
+      Match icon spacing and 44px button heights; align the primary New action
+      to the right on wider screens and allow wrapping on mobile.
+- [x] TypeScript and production build pass. One-off Chrome checks at
+      320/390/768/1024/1440px confirm no page overflow and 44px action buttons;
+      all four actions share one line at 768px and wider. Desktop/mobile toolbar
+      screenshots were visually checked. No persistent tests added for this
+      presentation-only change; no calculation, data or permission changes.
+
+## District pastor access comparison — 2026-11-29
+
+Source review of the current working trees, including active Flutter routes,
+role checks, React capabilities/query scopes, and both local rules files.
+These findings do not establish which rules are deployed or verify live records.
+Gap checkboxes now reflect the implementation checkpoint below; descriptions
+retain the original source-review findings.
+No application code, permissions, Flutter files, or production data were changed
+during this review. Existing phase statuses remain unchanged.
+
+- [x] Trace Flutter's active `MainScreen`: approved district pastors receive
+      Dashboard, My District (`MyMissionScreen`), Profile, and Reports
+      (`ImprovedAdminDashboard`). The Reports grid opens Churches, Staff,
+      Districts and Financial Reports; it is not unrestricted administration.
+- [x] Confirm React already exposes district/church ministry summaries,
+      monthly/YTD comparisons and exports, personal activities, own Borang B,
+      scoped financial creation/editing, quarterly department forms/summaries,
+      calendar/tasks, resources, departments and profile/settings. Neither app
+      grants pastors the mission-wide All Borang B browser by role.
+- [x] Verify focused React reporting-scope and department-form access tests:
+      15/15 pass. This validates existing local helpers, not live permissions or
+      all UI workflows. No additional tests or builds were needed for this audit.
+- [x] Add church detail/contact parity: Flutter displays church status, address,
+      elder name/email/phone and call/email actions; React's ministry directory
+      currently lists basic church/treasurer/member information only.
+- [x] Resolve assigned-district church editing parity. Flutter's reachable
+      Church Management cards/details expose Edit and its local rules permit
+      pastor updates within the assigned district without district reassignment;
+      React's hierarchy management and church writes remain admin-only. Flutter
+      hides the pastor Add button even though its local rules allow scoped
+      creation; church deletion is admin-only. Do not infer creation/deletion
+      requirements from the presence of generic management controls.
+- [x] Decide official staff-directory read scope. Flutter My Ministry Team
+      streams mission-wide staff, while React's pastor directory filters to the
+      assigned district. Flutter's separate Staff Management page is district
+      scoped. React My Team stores personal `ministry_team` entries and is not
+      the same feature as Flutter's official staff directory. Flutter's local
+      team storage service is not wired into its active My Ministry screen.
+- [x] Align React's financial capability flag with its supported pastor route:
+      `getCapabilities().canSubmitFinancialReports` is false for pastors, while
+      the sidebar/overview explicitly include them and reporting access permits
+      scoped writes. Current navigation works, but role checks are inconsistent.
+- [x] Resolve numeric legacy financial editing: React can expose a pastor edit
+      form, but its numeric-schema rules branch permits only mission admins or
+      assigned treasurers. Its canonical timestamp-schema branch permits the
+      assigned district pastor. Test both schemas before changing the contract.
+- [ ] Agree on financial approval policy: Flutter's editor offers Approved and
+      its local financial update rules lack React's approved-record lock.
+      React pastors can save draft/submitted canonical reports but cannot
+      approve or edit approved reports. Treat this as a policy difference,
+      not authorization to remove React's safeguards.
+- [ ] Reconcile Flutter controls with backend authorization: its Staff Management
+      includes pastors in an edit-capable UI flag and district cards expose
+      edit/delete, while its local staff/district write rules require admins.
+      Church/financial delete controls also exceed pastor delete permissions.
+      These are Flutter UI/rules inconsistencies, not missing React grants.
+- [ ] Verify representative approved pastor accounts and legacy assignments
+      against actual records/deployed rules, then perform signed-in cross-client
+      read/write checks. Flutter can interpret legacy role-title metadata as a
+      pastor role; React intentionally uses authoritative `userRole`. Audit
+      affected accounts rather than promoting display metadata into authority.
+
+Suggested order: church detail/contact display; consistent React financial
+capabilities and legacy-editor handling; scoped church-update contract/tests;
+staff directory scope and approval-policy decisions. Keep current read/write
+boundaries until the relevant contract and rules checks are complete. FAM remains
+intentionally excluded and is not a district-pastor parity gap.
+
+
+## District pastor gap implementation — 2026-11-29
+
+This implementation follows the source comparison above; broad synchronization
+phases remain in progress. User authorization covers the confirmed React gaps.
+Approval-role changes and production deployment remain outside this change.
+
+- [x] Display church status, address, membership, elder name/phone/email and
+      contact actions from Directory > Churches > church name.
+- [x] Add assigned-district pastor editing for church name/contact/status/member
+      details, synchronizing name/churchName and retaining original hierarchy,
+      ownership, treasurer, timestamps and unknown fields. Source-revision
+      transactions reject stale edits and keep entered values for recovery.
+      Local rules restrict fields and require active approved authoritative
+      pastor role, same mission and district. No pastor create/delete grant.
+- [x] Add explicit Mission Staff Directory read scope for assigned pastors,
+      retaining selected-district view as the default and distinguishing official
+      directory records from personal My Team entries. Existing mission reads
+      are reused without expanding read rules or staff-edit rights.
+- [x] Include pastors in the shared financial-submission capability and remove
+      redundant pastor exceptions from finance navigation/dashboard visibility.
+- [x] Support assigned-district pastor collection edits for numeric legacy
+      financial reports with matching church hierarchy. Preserve report identity,
+      assignments, submitter, expense metadata and FAM links; limit changes to
+      collection fields, notes, history, draft/submitted status and update time.
+      Canonical edits retain their existing rules. No financial read expansion.
+- [x] Retain approved-record locks and existing approval authority. Flutter's
+      broader approval UI remains a policy discrepancy, not a new React grant.
+      Flutter's ineffective staff/district/delete controls are not copied.
+- [x] TypeScript and all 51 React unit tests pass. All 62 local rules/storage
+      tests pass, including church contact updates on Flutter records lacking
+      React aliases/dates, stale-write rejection, metadata preservation, blocked
+      reassignment/create/delete/inactive/unapproved/display-role escalation,
+      numeric pastor edits, approved-state/expense/FAM protections and existing
+      admin approval. Initial legacy rule ordering exceeded Firestore's expression
+      limit; moving schema/role checks before unrelated expensive predicates
+      fixed the positive-path failure without removing validation checks.
+- [x] All four affected mobile browser checks pass: combined ministry financial
+      save/export, Union read-only behavior, treasurer/unassigned directory scope,
+      and pastor church contact/status save/reopen plus district/mission staff
+      switching. Added explicit select labels and retained church cell accessible
+      names after initial browser findings. The 390px church-details screenshot
+      was visually reviewed; no page overflow. Final TypeScript, production build
+      and diff whitespace checks pass; existing Vite config/chunk warnings remain.
+- [ ] Verify live pastor assignments, actual stored legacy schemas and signed-in
+      cross-client saves, then prepare a separately authorized coordinated release.
+      Local church/legacy financial write changes require updated deployed rules.
+
+No Flutter source, production records, role assignments, migrations or deployment
+were changed. Existing working-tree changes were preserved.
+
+
+## Mission staff side details — 2026-11-29
+
+- [x] Open a right-side staff detail panel from a Directory > Staff & Pastors
+      row/name. Display role/status, email/telephone actions, mission/region/
+      district names, department and recorded notes. Use the existing scoped
+      directory records and human-readable hierarchy labels.
+- [x] Use a full-width panel on small screens, scrollable content, keyboard
+      focus containment, Escape/Close/backdrop dismissal and focus restoration.
+      Staff details remain read-only; no rules, assignments or storage change.
+- [x] TypeScript, production build and diff whitespace checks pass. Existing
+      Vite configuration/chunk warnings remain unrelated to this UI change.
+- [x] One-off demo-emulator Chrome check passes at 1440/390/320px: panel
+      aligns to the right, fills viewport height, has no horizontal overflow,
+      preserves directory scope, renders contact/assignment/details correctly,
+      contains keyboard focus and restores the selected staff button on Escape.
+      Desktop and 320px screenshots were visually reviewed. The check caught
+      native-dialog removal losing focus; explicit close/restore fixed it.
+      Temporary verification code was removed; no persistent tests added for
+      this presentation change.
+
+Existing changes are preserved; no Flutter or production changes. Broad sync
+phase statuses and outstanding live-data verification remain unchanged.
+
+
+## Cloud Mission Resources — 2026-11-29
+
+- [x] Add explicit cloud folder, document and video link types, provider labels,
+      folder/document/video opening actions, search/type filters and updated
+      resource-directory print output. Admins use Add resource link and edit
+      existing metadata; existing mission scope and management roles remain.
+- [x] Add the requested cloud-hosting note to the library and editor, explaining
+      that files must be hosted online and intended users need sharing access.
+      Folder links open their provider; no automatic folder import, cloud-account
+      connection, upload, local file hosting or provider content deletion.
+- [x] Preserve Flutter category compatibility: folder is category other plus
+      optional linkType=folder; retain name/fileUrl/uploadedAt, original ownership,
+      metadata and unknown fields. Existing resources remain readable/editable.
+- [x] Allow long cloud-sharing URLs up to 2,048 characters without stripping
+      tokens. Validate online HTTP(S) links and optional linkType in local rules;
+      client also rejects credentials and non-web schemes. No read expansion.
+- [x] Fix mission-admin resource creation: a conditional create avoids reading
+      nonexistent documents that mission-scoped rules cannot authorize. Server
+      timestamps and a stable draft ID prevent overwrites on a repeated create;
+      existing edits keep source-revision conflict detection.
+- [x] All 53 unit tests and initial TypeScript/build pass.
+- [x] All 63 local rules/storage checks pass, including mission-admin conditional
+      create/repeated-create protection, long cloud tokens, preserved aliases and
+      unknown metadata, authorized pastor reads and rejected pastor edits, cross-
+      mission reassignment, non-web URLs and invalid link types. Existing suites
+      remain green. All 53 unit tests pass.
+- [x] Browser publishing/reader workflow passes: Google Drive and OneDrive
+      folders, document/video URLs, folder filtering, description edits and
+      pastor read-only views. Initial edit testing caught a textarea accessible
+      label issue, corrected with an explicit label. Desktop/mobile screenshots
+      were visually reviewed; mobile has no horizontal overflow. Final TypeScript,
+      production build and diff whitespace checks pass; existing Vite warnings
+      remain unrelated.
+- [ ] Verify actual shared links and cross-client reads with signed-in users;
+      deploy the local rules only as part of a separately authorized release.
+
+Existing working-tree edits were preserved. No Flutter code, physical files,
+production records, provider accounts or deployment were changed. Broad sync
+phases remain in progress.
+
+
+## Resource/staff print icon sizing — 2026-11-29
+
+- [x] Fix shared icon-button specificity: generic admin button padding was
+      overriding the icon-only padding and squeezing the SVG inside its fixed
+      width. Match the admin-panel/modal specificity, set a 44px square target
+      with zero padding, and prevent SVG/button flex shrinking; icons stay 18px.
+- [x] One-off demo-emulator Chrome check passes for Mission Resources, official
+      staff Directory and personal My Team print buttons at 1440/390px: each
+      button is 44x44px with an 18x18px icon and zero padding; no horizontal page
+      overflow. Resource print preview still opens. Screenshot visually reviewed.
+- [x] TypeScript, production build and whitespace checks pass. Temporary browser
+      check removed; no persistent tests added for this CSS-only change. Existing
+      Vite warnings remain. No permissions, records, Flutter or deployment change;
+      broad synchronization phases remain unchanged.
+
+
+## District-pastor duplicate assignment bug — 2026-11-29
+
+Reported: the account `info@hopetv.asia` (role `district_pastor`) appeared
+assigned to two districts at once, which should never be possible.
+
+Root cause found: a district-pastor assignment lives in TWO places that are
+never kept in sync — the user's own `users/{uid}.districtId` (single value,
+the actual source of truth for permissions in both apps), and a denormalized
+pastor reference on the district doc itself: `districts/{id}.districtPastorId`
+in React, but the *different* field name `pastorId` in Flutter
+(`lib/models/district_model.dart`, `lib/services/district_service.dart`).
+Neither app's write path ever cleared the old district's reference when a
+pastor was reassigned, and `firestore.rules` has no uniqueness constraint
+(`canUpdateUser`/`isValidDistrict` only check *who* may write, never whether
+the value is already claimed elsewhere) — this was always left to application
+code, and no application code did it. Flutter's `assignPastorToDistrict`/
+`removePastorFromDistrict` (`district_service.dart`) already have the lookup
+needed (`getDistrictByPastor`) but are currently uncalled dead code; the stale
+`pastorId` values most likely originate from `data_import_service.dart`'s bulk
+import. Full investigation notes are in this session's transcript, not
+duplicated here.
+
+- [x] React fix: `AdminStaffUsersPage.tsx` `handleUpdateUser` now reconciles
+      `districts/{id}.districtPastorId`/`districtPastorName` in the same batch
+      whenever an admin changes a user's `userRole` or `districtId` — clearing
+      it from every other district that previously held that uid, and setting
+      it on the new district only when the resulting role is `district_pastor`.
+      Covers the Role select, District select, and the Mission select's
+      district-clearing path (all three call `handleUpdateUser`), since the
+      sync key is "did this update touch `userRole` or `districtId`," not the
+      specific UI control. TypeScript and production build re-verified.
+- [ ] Flutter still has no equivalent reconciliation (`pastorId` field, same
+      gap). Not fixed in this change — no Flutter files were touched.
+- [ ] Field-name mismatch (`districtPastorId` vs `pastorId`) is not reconciled;
+      each app still reads/writes its own name independently.
+- [ ] `info@hopetv.asia`'s live stale record has not been cleared — that is a
+      production data change, out of scope for this code change per this
+      project's standing instruction that sync-plan work does not authorize
+      production migrations. The user was given manual Firebase-console lookup
+      steps (check both `users/{uid}.districtId` and query `districts` for
+      `districtPastorId`/`pastorId` equal to that uid) to confirm and clear it
+      themselves.
+
+Phase 3's "Align user mission, region, district, and church assignments" item
+stays unchecked: this closes the React-side half of one concrete failure mode
+under it, not the full item.

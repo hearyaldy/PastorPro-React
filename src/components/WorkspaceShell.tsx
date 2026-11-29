@@ -7,7 +7,6 @@ import {
   Building2,
   CalendarDays,
   CheckSquare,
-  Compass,
   FileCheck2,
   FileText,
   FileSpreadsheet,
@@ -111,8 +110,7 @@ export function WorkspaceShell({
       label: 'Ministry Workspace',
       items: [
         { id: 'overview', label: 'Overview', icon: LayoutDashboard, visible: true },
-        { id: 'my-mission', label: 'My Mission', icon: Compass, visible: true },
-        { id: 'my-ministry', label: 'My Ministry', icon: HeartHandshake, visible: profile?.userRole !== 'union_maum' },
+        { id: 'my-ministry', label: 'My Ministry', icon: HeartHandshake, visible: true },
         { id: 'activities', label: 'Pastoral Activities', icon: Activity, visible: profile?.userRole !== 'union_maum' },
       ],
     },
@@ -128,7 +126,7 @@ export function WorkspaceShell({
         },
         {
           id: 'financial-reports',
-          label: 'Financial & FAM',
+          label: 'Financial Reports',
           icon: FileSpreadsheet,
           visible:
             capabilities.canSubmitFinancialReports ||

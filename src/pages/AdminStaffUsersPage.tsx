@@ -130,10 +130,27 @@ export function AdminStaffUsersPage() {
     summary: string,
   ) => {
     try {
-      await updateDoc(doc(db, 'users', target.uid), {
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'users', target.uid), {
         ...writeUserUpdates(updates, target),
         updatedAt: serverTimestamp(),
       });
+      // A pastor may only ever be the recorded districtPastor of ONE district doc. When a role or
+      // district reassignment changes who that should be, reconcile every district doc to match —
+      // otherwise a stale districtPastorId is left behind on the user's previous district.
+      if ('userRole' in updates || 'districtId' in updates) {
+        const nextRole = (updates.userRole ?? target.userRole) as UserRole;
+        const nextDistrictId = 'districtId' in updates ? updates.districtId || '' : target.districtId || '';
+        const nextDisplayName = updates.displayName ?? target.displayName;
+        const shouldHoldDistrictId = nextRole === 'district_pastor' ? nextDistrictId : '';
+        districts.forEach((d) => {
+          const holdsNow = d.districtPastorId === target.uid;
+          const shouldHold = d.id === shouldHoldDistrictId;
+          if (holdsNow && !shouldHold) batch.update(doc(db, 'districts', d.id), { districtPastorId: '', districtPastorName: '', updatedAt: serverTimestamp() });
+          else if (!holdsNow && shouldHold) batch.update(doc(db, 'districts', d.id), { districtPastorId: target.uid, districtPastorName: nextDisplayName, updatedAt: serverTimestamp() });
+        });
+      }
+      await batch.commit();
       await logAdminActivity('UPDATE_USER', 'users', summary, target.uid);
       notify('User record updated.', 'success');
     } catch (err) {
