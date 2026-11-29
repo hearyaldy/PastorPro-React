@@ -1736,7 +1736,18 @@ statuses remain unchanged; do not deploy the entire React rule file as a workaro
       screens against both rule versions pass. Production build and whitespace
       checks pass. GitHub Pages artifact build/browser preflight also passes,
       including app assets, theme switching and privacy/account-deletion routes.
-- [ ] Commit/push source changes, publish generated files to gh-pages, and verify
-      the live app asset and public routes. Record resulting commit IDs below.
+- [x] Commit/push source fix `c57da6e8b0976b889d18b8a840449689bbcdb2ca`
+      to main, including the two earlier feature commits already present locally.
+- [x] Publish the tested Pages artifact at gh-pages commit
+      `beef6dc4b098f4f591148f3f6ca6515c14998a3e`. Live app returns HTTP 200
+      and references the expected new `index-DDkvsgin.js` entry bundle.
+- [x] Live Chrome Pages check passes at https://hearyaldy.github.io/PastorPro-React/:
+      landing-to-WebApp navigation, all five light/dark themes, refresh persistence,
+      privacy/account-deletion deep links and return navigation; no app asset
+      errors or horizontal mobile overflow. This public-site smoke check does
+      not replace the outstanding affected-user signed-in verification.
+- [x] Record release results in this documentation-only follow-up; the published
+      artifact still matches the application source in c57da6e. No Firestore
+      rules, accounts, migrations or provider settings were deployed/changed.
 
 Broad synchronization phases and remaining real-account verification stay open.
