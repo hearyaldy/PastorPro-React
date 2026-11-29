@@ -1,4 +1,6 @@
 import { AdminHub } from '../components/admin/AdminHub';
+import { UserDirectoryError } from '../components/admin/UserDirectoryError';
+import { listenUserDirectory } from '../lib/userDirectory';
 import { AdminChurchPanel } from '../components/admin/AdminChurchPanel';
 import { AdminLicensesPanel } from '../components/admin/AdminLicensesPanel';
 import { AdminUtilitiesPanel } from '../components/admin/AdminUtilitiesPanel';
@@ -37,7 +39,6 @@ import { db, reportOperationError, OperationType, reportListenerError } from '..
 import { readUserProfile, writeUserUpdates } from '../lib/userProfiles';
 import { saveWithOptionalAudit } from '../lib/auditedSave';
 import { unionSaveError } from '../lib/saveErrors';
-import { missionQuery } from '../lib/queryScope';
 import { bootstrapSabahMissionBaseline } from '../lib/seedData';
 import { useToast } from '../components/Toast';
 import {
@@ -131,6 +132,7 @@ export function AdminManagementPage({ onManageDepartmentForms, onNavigate }: { o
   const [editingChurch, setEditingChurch] = useState<Church | null>(null);
 
   useEffect(() => {
+    setUsers([]); setUsersError(null);
     if (!profile || !capabilities.canManageUsers) {
       setLoadingUsers(false);
       return;
@@ -147,10 +149,10 @@ export function AdminManagementPage({ onManageDepartmentForms, onNavigate }: { o
       setLoadingUsers(false);
     };
 
-    const unsub = onSnapshot(
-      missionQuery(db, 'users', profile),
+    const unsub = listenUserDirectory(db, profile,
       handleSnap,
       (err) => {
+        setUsers([]);
         setLoadingUsers(false);
         setUsersError(reportListenerError(err, OperationType.LIST, 'users'));
       },
@@ -659,16 +661,9 @@ export function AdminManagementPage({ onManageDepartmentForms, onNavigate }: { o
               </span>
             </div>
 
-            {usersError && (
-              <div className="p-5 bg-red-50 dark:bg-red-950/30 border-b border-red-200 dark:border-red-900 text-xs text-red-800 dark:text-red-200 space-y-1">
-                <div className="font-semibold">Unable to load user directory from Firestore ({usersError})</div>
-                <div>
-                  Your active Firebase rules on <span className="font-mono-tabular">pastor-report-e4c52</span> are blocking <span className="font-mono-tabular">users</span> list access for this account. Ensure your user document has <span className="font-mono-tabular">isAdmin: true</span> (or <span className="font-mono-tabular">userRole: &quot;superAdmin&quot;</span>), or publish the updated <span className="font-mono-tabular">firestore.rules</span> in Firebase Console.
-                </div>
-              </div>
-            )}
+            {usersError && <UserDirectoryError message={usersError} />}
 
-            {loadingUsers ? (
+            {usersError ? null : loadingUsers ? (
               <div className="p-8 text-center text-xs text-[var(--text-muted)]">
                 Loading user approval queue...
               </div>

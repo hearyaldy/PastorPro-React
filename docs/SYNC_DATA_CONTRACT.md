@@ -488,3 +488,33 @@ changing provider sharing permissions.
   file upload or deletion of provider-hosted content is implemented.
 
 Production rule deployment and live cross-client checks remain separate work.
+
+
+## User directory query compatibility — 2026-11-29
+
+Read-only Firebase Rules API inspection confirmed the deployed Firestore release
+updated 2026-11-28T09:48:57.533234Z uses resource.data.mission == userMissionId()
+for mission-admin user lists. Ruleset:
+projects/pastor-report-e4c52/rulesets/ed93f709-f549-4c61-9957-d2c27dccceee.
+The React user directory and approval queue queried only missionId, explaining
+a reproducible permission denial under those deployed rules. Inspection changed
+no release, rules, account or document. The inspected source was retained only
+as a temporary local test input; existing saved compatibility rules were preserved.
+
+Both React screens now use one directory listener. Active approved global admins
+keep their authorized all-user query; mission admins query mission and missionId
+separately using the same normalized assignment value. Merge/deduplicate only
+server-authorized results after both queries settle. A permission denial on an
+unsupported schema is tolerated only if the other scoped query is authorized.
+Never fall back to an unfiltered collection or rely on display-role/admin flags.
+Canonical and Flutter-only records remain discoverable when permitted by the
+active rules. Records whose normalized mission disagrees with the viewer's scope
+are omitted; conflicting assignments are not repaired or guessed.
+
+Do not emit initial cached snapshots before authorization. Clear directory state
+on scope/account changes or terminal errors, and fail closed if an authorized
+subscription loses permission. Stop both listeners on unmount. These client
+changes do not change backend role grants or make documents readable that active
+rules deny. Account approval/missing/conflicting assignment repair remains
+separate authorized work. Remove the old product error's advice to set isAdmin
+or deploy all repository rules; neither is a remedy for this query mismatch.

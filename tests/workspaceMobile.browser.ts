@@ -16,12 +16,12 @@ async function seed(path: string, data: Record<string, unknown>) {
 }
 before(async () => {
   assert.ok(process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_AUTH_EMULATOR_HOST, 'Run through the demo emulator command');
-  for (const role of ['super', 'pastor', 'union', 'treasurer', 'unassigned']) {
+  for (const role of ['super', 'pastor', 'union', 'treasurer', 'unassigned', 'mission-admin']) {
     const created = await fetch(`http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-mobile-fixture-key`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: `${role}@mobile.example.com`, password: 'Demo-mobile-only-123', returnSecureToken: true }) });
     const account = await created.json();
     assert.ok(account.localId, JSON.stringify(account));
     await fetch(`http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/projects/${project}/accounts:update`, { method: 'POST', headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' }, body: JSON.stringify({ localId: account.localId, emailVerified: true }) });
-    await seed(`users/${account.localId}`, { uid: account.localId, email: `${role}@mobile.example.com`, displayName: `${role} Mobile Tester`, userRole: role === 'super' ? 'superAdmin' : role === 'union' ? 'unionMAUM' : role === 'treasurer' ? 'churchTreasurer' : role === 'unassigned' ? 'user' : 'districtPastor', role: 'user', unionId: 'u', missionId: 'm', mission: 'm', districtId: role === 'unassigned' ? '' : 'd', district: role === 'unassigned' ? '' : 'd', regionId: 'r', churchId: role === 'unassigned' ? '' : 'c', isActive: true, isApproved: true, approvalStatus: 'approved', onboardingCompleted: true });
+    await seed(`users/${account.localId}`, { uid: account.localId, email: `${role}@mobile.example.com`, displayName: `${role} Mobile Tester`, userRole: role === 'super' ? 'superAdmin' : role === 'mission-admin' ? 'missionAdmin' : role === 'union' ? 'unionMAUM' : role === 'treasurer' ? 'churchTreasurer' : role === 'unassigned' ? 'user' : 'districtPastor', role: 'user', isAdmin: role === 'super', unionId: 'u', missionId: 'm', mission: 'm', districtId: role === 'unassigned' ? '' : 'd', district: role === 'unassigned' ? '' : 'd', regionId: 'r', churchId: role === 'unassigned' ? '' : 'c', isActive: true, isApproved: true, approvalStatus: 'approved', onboardingCompleted: true });
     if (role === 'pastor') await seed('borang_b_reports/mobile-report', { ...emptyBorangB(), id: 'mobile-report', userId: account.localId, userName: 'pastor Mobile Tester', missionId: 'm', districtId: 'd', churchId: 'c', month: '2026-11-01T00:00:00.000', status: 'draft', membersEnd: 120, bibleStudies: 4, baptisms: 3, createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z' });
   }
   await seed('unions/u', { name: 'Sample Union', code: 'SU', isActive: true });
@@ -482,5 +482,25 @@ test('resource links publish cloud folders documents and videos for mission read
     assert.equal(await reader.getByRole('button', { name: 'Edit resource', exact: true }).count(), 0);
     assert.equal(await reader.getByRole('link', { name: 'Open folder', exact: true }).count(), 2);
     assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
+test('mission admin user directory and approvals support Flutter mission fields without promotion', { timeout: 45000 }, async () => {
+  await seed('users/legacy-pending-directory', { displayName: 'Legacy Mission Pending User', email: 'legacy-directory@example.com', userRole: 'user', role: 'user', isAdmin: false, mission: 'm', isActive: false, isApproved: false, approvalStatus: 'pending' });
+  await seed('users/foreign-pending-directory', { displayName: 'Foreign Mission Pending User', email: 'foreign-directory@example.com', userRole: 'user', role: 'user', isAdmin: false, mission: 'foreign', missionId: 'foreign', isActive: false, isApproved: false, approvalStatus: 'pending' });
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await page.goto(`${origin}/tests/fixtures/workspace-mobile.html?role=mission-admin`);
+    await page.getByRole('button', { name: 'Open navigation', exact: true }).waitFor();
+    await visit(page, 'Staff, Requests & Audit');
+    await page.getByText('Legacy Mission Pending User', { exact: true }).first().waitFor();
+    assert.equal(await page.getByText('Foreign Mission Pending User', { exact: true }).count(), 0);
+    assert.equal(await page.getByText(/Unable to load user directory|Ensure your account has/).count(), 0);
+    await visit(page, 'Admin Console');
+    await page.getByRole('button', { name: /^User Login Approvals \(/ }).click();
+    await page.getByText('Legacy Mission Pending User', { exact: true }).first().waitFor();
+    assert.equal(await page.getByText('Foreign Mission Pending User', { exact: true }).count(), 0);
+    assert.equal(await page.getByText(/Unable to load user directory|Ensure your account has/).count(), 0);
   } finally { await browser.close(); }
 });

@@ -1682,3 +1682,61 @@ duplicated here.
 Phase 3's "Align user mission, region, district, and church assignments" item
 stays unchecked: this closes the React-side half of one concrete failure mode
 under it, not the full item.
+
+
+## User directory permission error — 2026-11-29
+
+- [x] Inspect the active Firestore release read-only and reproduce the mismatch:
+      deployed mission-admin lists require the Flutter mission field while both
+      React user-directory screens previously queried only missionId. Record the
+      observed release/ruleset in SYNC_DATA_CONTRACT.md; no production writes.
+- [x] Share a scoped directory listener between Staff, Requests & Audit and Admin
+      Console approvals. Merge authorized mission/missionId results, deduplicate
+      IDs and omit conflicting/out-of-scope normalized assignments. Preserve global
+      admin queries; never use an unscoped fallback for mission admins.
+- [x] Gate subscriptions by authoritative active/approved management capability;
+      clear stale users on scope/account changes and errors; wait for server
+      authorization before displaying cached records and fail closed on revocation.
+- [x] Replace misleading admin-flag/deployment advice with session/account recovery
+      copy. Hide misleading empty-directory/no-pending messages during load errors.
+- [x] Initial six focused cases pass against repository rules and a read-only
+      snapshot of actual deployed rules. All 53 unit tests and TypeScript pass.
+- [x] All 70 local rules/storage tests pass, including seven directory cases;
+      the same seven directory cases pass against the actual deployed-rule
+      snapshot. Validate global admins, mixed schemas/deduplication, mission
+      isolation, conflicting assignment exclusion, forged/inactive/pending roles,
+      missing assignments, listener disposal and fail-closed access revocation.
+- [x] Both user-directory and approvals browser screens pass as an active mission
+      admin without a global admin flag, once with repository rules and once with
+      the deployed-rule snapshot in demo emulators. Flutter-only pending accounts
+      appear, foreign mission accounts stay hidden, and the old error is absent.
+      An initial test locator matched both queue and table copies; narrowed the
+      locator without changing product behavior. Final TypeScript, all 53 unit
+      tests, production build and diff whitespace checks pass; existing Vite
+      warnings remain unrelated. Added a repeatable saved-rules directory check
+      script; no backend rules changed in this fix.
+- [ ] Real signed-in affected-account verification after loading the updated web
+      client. Missing/conflicting assignments and role reconciliation remain
+      separate tasks; no production migration or rule deployment is authorized.
+
+Existing user changes and commits were preserved. No production rule, account
+flag, role assignment, Flutter file or Firestore record changed. Broad sync phase
+statuses remain unchanged; do not deploy the entire React rule file as a workaround.
+
+
+## Commit and GitHub Pages release — 2026-11-29
+
+- [x] User explicitly requested committing the directory fix and updating the
+      GitHub Pages site. This authorizes the web/source release only; no Firestore
+      rules, production account changes or migrations are included.
+- [x] Fetch origin and confirm main has no incoming divergence (two earlier local
+      feature commits await push). Preserve those commits and existing changes.
+- [x] Existing directory validation: 53 unit tests, 70 root rules/storage tests,
+      seven actual-deployed-rule compatibility checks and both admin browser
+      screens against both rule versions pass. Production build and whitespace
+      checks pass. GitHub Pages artifact build/browser preflight also passes,
+      including app assets, theme switching and privacy/account-deletion routes.
+- [ ] Commit/push source changes, publish generated files to gh-pages, and verify
+      the live app asset and public routes. Record resulting commit IDs below.
+
+Broad synchronization phases and remaining real-account verification stay open.

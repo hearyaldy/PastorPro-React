@@ -1,4 +1,6 @@
 import { AdminAccountDeletion } from '../components/admin/AdminAccountDeletion';
+import { UserDirectoryError } from '../components/admin/UserDirectoryError';
+import { listenUserDirectory } from '../lib/userDirectory';
 import { LocationRequestReview } from '../components/admin/LocationRequestReview';
 import { AdminStaffPanel } from '../components/admin/AdminStaffPanel';
 import { ViewToggle, type RecordViewMode } from '../components/admin/ViewToggle';
@@ -39,7 +41,7 @@ const initials = (name: string) =>
 
 export function AdminStaffUsersPage() {
   const labels = useHierarchyLabels();
-  const { profile } = useAuth();
+  const { profile, capabilities } = useAuth();
   const { missions, regions, districts, churches, staff, logAdminActivity } = useMission();
   const { notify } = useToast();
 
@@ -60,10 +62,10 @@ export function AdminStaffUsersPage() {
   const [staffDistrictId, setStaffDistrictId] = useState('');
 
   useEffect(() => {
-    if (!profile) return;
+    setUsers([]); setUsersError(null); setRequests([]); setAuditLogs([]);
+    if (!profile || !capabilities.canManageUsers) return;
     const unsubs = [
-      onSnapshot(
-        missionQuery(db, 'users', profile),
+      listenUserDirectory(db, profile,
         (snap) => {
           const items = snap.docs
             .map((d) => readUserProfile(d.id, d.data()))
@@ -72,6 +74,7 @@ export function AdminStaffUsersPage() {
           setUsersError(null);
         },
         (err) => {
+          setUsers([]);
           setUsersError(reportListenerError(err, OperationType.LIST, 'users'));
         },
       ),
@@ -99,7 +102,7 @@ export function AdminStaffUsersPage() {
       ),
     ];
     return () => unsubs.forEach((u) => u());
-  }, [profile]);
+  }, [profile, capabilities.canManageUsers]);
 
   const assignableRoles = useMemo(() => {
     const all = Object.entries(ROLE_META) as [UserRole, { label: string; level: number }][];
@@ -459,15 +462,8 @@ export function AdminStaffUsersPage() {
       {/* USERS & ROLES */}
       {tab === 'users' && (
         <div className="space-y-3">
-          {usersError && (
-            <div className="p-4 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 rounded-xl text-xs text-red-800 dark:text-red-200 space-y-1">
-              <div className="font-semibold">Unable to load user directory from Firestore ({usersError})</div>
-              <div>
-                Ensure your account has <span className="font-mono-tabular">isAdmin: true</span> (or <span className="font-mono-tabular">userRole: &quot;superAdmin&quot;</span>) in <span className="font-mono-tabular">users</span>, or publish the updated <span className="font-mono-tabular">firestore.rules</span> on <span className="font-mono-tabular">pastor-report-e4c52</span>.
-              </div>
-            </div>
-          )}
-          {filteredUsers.length === 0 ? (
+          {usersError && <UserDirectoryError message={usersError} />}
+          {usersError ? null : filteredUsers.length === 0 ? (
             <div className="p-10 text-center text-sm text-[var(--text-muted)] border border-[var(--border-hairline)] rounded-xl bg-[var(--bg-surface)]">
               No users match these filters.
             </div>
