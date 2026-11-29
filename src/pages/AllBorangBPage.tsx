@@ -4,6 +4,7 @@ import { StatisticsCards } from '../components/StatisticsCards';
 import { ReportPreview } from '../components/ReportPreview';
 import { ReportTables } from '../components/ReportTables';
 import { borangBDocument } from '../lib/reportDocuments';
+import { borangBSummaryDocument, borangBSummaryReports, submittedBorangB } from '../lib/borangBSummary';
 import type { PrintableReport } from '../lib/pdfReport';
 import { readBorangB } from '../lib/borangB';
 import { useEffect, useMemo, useState } from 'react';
@@ -31,6 +32,10 @@ export function AllBorangBPage() {
 
   const now = new Date();
   const [viewMode, setViewMode] = useState<'reports' | 'tracker'>('reports');
+  const [summaryMode, setSummaryMode] = useState<'monthly' | 'yearly'>('monthly');
+  const [summaryYear, setSummaryYear] = useState(now.getFullYear());
+  const [summaryMonth, setSummaryMonth] = useState(now.getMonth() + 1);
+  const [summaryDistrict, setSummaryDistrict] = useState('all');
   const [preview, setPreview] = useState<PrintableReport | null>(null);
   const [storedReports, setReports] = useState<BorangBReport[]>([]);
   const reports = useMemo(() => storedReports.map(report => labels.withNames(report)), [storedReports, labels]);
@@ -51,7 +56,8 @@ export function AllBorangBPage() {
   const [trackerStatusFilter, setTrackerStatusFilter] = useState<'all' | 'submitted' | 'draft' | 'missing'>('all');
 
   useEffect(() => {
-    if (!profile || !capabilities.canAccessAllBorangB) return;
+    setReports([]);
+    if (!profile || !capabilities.canAccessAllBorangB) { setLoading(false); return; }
     setLoading(true);
     const unsub = listenMissionData(db, 'borang_b_reports', profile,
       (snap) => {
@@ -63,6 +69,7 @@ export function AllBorangBPage() {
         setLoading(Boolean(snap.loading));
       },
       (err) => {
+        setReports([]);
         setLoading(false);
         reportListenerError(err, OperationType.LIST, 'borang_b_reports');
       },
@@ -194,6 +201,11 @@ export function AllBorangBPage() {
     notify(`Exported ${rows.length} Borang B reports.`, 'success');
   };
 
+  const summarySelection = { year: summaryYear, ...(summaryMode === 'monthly' ? { month: summaryMonth } : {}), ...(summaryDistrict !== 'all' ? { districtId: summaryDistrict } : {}) };
+  const summaryCandidates = borangBSummaryReports(reports, summarySelection);
+  const submittedSummaryCount = submittedBorangB(summaryCandidates).length;
+  const summaryFilters = `District: ${summaryDistrict === 'all' ? 'All permitted districts' : labels.district(summaryDistrict)}`;
+
   const totals = filtered.reduce(
     (acc, r) => ({
       sermons: acc.sermons + (r.sermonsPreached || 0),
@@ -273,8 +285,20 @@ export function AllBorangBPage() {
             <Printer className="w-3.5 h-3.5" />
             <span>Print</span>
           </button>
+
         </div>
       </div>
+
+      <section aria-label="Full Borang B summary" className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 space-y-3 no-print">
+        <div><h3 className="font-semibold">Full Borang B Summary</h3><p className="text-sm text-[var(--text-muted)] mt-1">Total every Borang B field across all submitted reports for the month or year selected below. Written fields are included for each submission, including blank fields. Drafts are excluded. Use Mission Contributions for verified mission financial totals.</p></div>
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="grid gap-1 text-xs">Summary period<select aria-label="Summary period" className="border rounded-lg bg-[var(--bg-surface)] px-3 py-2 min-h-11" value={summaryMode} onChange={event => setSummaryMode(event.target.value as 'monthly' | 'yearly')}><option value="monthly">Monthly totals</option><option value="yearly">Yearly totals</option></select></label>
+          <label className="grid gap-1 text-xs">Summary year<select aria-label="Summary year" className="border rounded-lg bg-[var(--bg-surface)] px-3 py-2 min-h-11" value={summaryYear} onChange={event => setSummaryYear(Number(event.target.value))}>{yearsAvailable.map(year => <option key={year} value={year}>{year}</option>)}</select></label>
+          {summaryMode === 'monthly' && <label className="grid gap-1 text-xs">Summary month<select aria-label="Summary month" className="border rounded-lg bg-[var(--bg-surface)] px-3 py-2 min-h-11" value={summaryMonth} onChange={event => setSummaryMonth(Number(event.target.value))}>{MONTHS.map((month, index) => <option key={month} value={index + 1}>{month}</option>)}</select></label>}
+          <label className="grid gap-1 text-xs">Summary district<select aria-label="Summary district" className="border rounded-lg bg-[var(--bg-surface)] px-3 py-2 min-h-11 max-w-full" value={summaryDistrict} onChange={event => setSummaryDistrict(event.target.value)}><option value="all">All permitted districts</option>{districts.map(district => <option key={district.id} value={district.id}>{district.name}</option>)}</select></label>
+          <button type="button" disabled={loading || submittedSummaryCount === 0} title={submittedSummaryCount ? 'Print all Borang B fields and totals for this period' : 'No submitted reports are available for this summary period'} onClick={() => setPreview(borangBSummaryDocument(reports, summaryFilters, summarySelection))} className="inline-flex min-h-11 items-center gap-2 px-3 py-2 text-sm font-medium rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] disabled:opacity-50"><Printer className="w-4 h-4 shrink-0" />Print Total Summary ({submittedSummaryCount})</button>
+        </div>
+      </section>
 
       {viewMode === 'reports' ? (
         <>
@@ -290,6 +314,7 @@ export function AllBorangBPage() {
               />
             </div>
             <select
+              aria-label="Borang B district filter"
               value={districtFilter}
               onChange={(e) => setDistrictFilter(e.target.value)}
               className="px-3 py-2 text-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
@@ -302,6 +327,7 @@ export function AllBorangBPage() {
               ))}
             </select>
             <select
+              aria-label="Borang B month filter"
               value={monthFilter}
               onChange={(e) => setMonthFilter(e.target.value)}
               className="px-3 py-2 text-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
@@ -314,6 +340,7 @@ export function AllBorangBPage() {
               ))}
             </select>
             <select
+              aria-label="Borang B year filter"
               value={yearFilter}
               onChange={(e) => setYearFilter(e.target.value)}
               className="px-3 py-2 text-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] font-mono-tabular"
@@ -326,6 +353,7 @@ export function AllBorangBPage() {
               ))}
             </select>
             <select
+              aria-label="Borang B status filter"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
               className="px-3 py-2 text-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)]"

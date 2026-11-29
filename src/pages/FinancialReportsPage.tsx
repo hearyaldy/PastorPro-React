@@ -25,7 +25,7 @@ export function FinancialReportsPage({ initialContext }: { initialContext?: Miss
   const permitted = profile.userRole === 'union_maum' ? missions.filter(mission => !!profile.unionId && mission.unionId === profile.unionId)
     : canChoose ? missions : missions.filter(mission => hasAlias(profile.missionId || profile.missionName, mission));
   const mission = permitted.find(item => item.id === missionId) || permitted.find(item => item.id === assignedMission(profile, missions)?.id) || (canChoose ? permitted[0] : null);
-  return <div className="space-y-5">
+  return <div className="space-y-5"><p>Historical financial reports are read-only and excluded from mission contribution totals. Use Church Ledger for new church transactions.</p>
     {canChoose && <label className="block text-sm">Mission<select className={`${control} block mt-1 max-w-full`} aria-label="Financial mission" value={mission?.id || ''} onChange={event => setMissionId(event.target.value)}>{permitted.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
     {loadingHierarchy ? <p role="status">Loading church assignments…</p> : mission ? <CollectionLedger key={`${profile.uid}:${mission.id}`} profile={profile} mission={mission} initialContext={initialContext?.missionId && initialContext.missionId !== mission.id ? undefined : initialContext} /> : <p role="status">A matching mission assignment is required to view collection reports.</p>}
   </div>;
@@ -35,7 +35,7 @@ function CollectionLedger({ profile, mission, initialContext }: { profile: UserP
   const labels = useHierarchyLabels();
   const { districts, churches, staff } = useMission();
   const entities = useMemo(() => missionEntities(mission, districts, churches, staff), [mission, districts, churches, staff]);
-  const access = reportingAccess(profile, mission, entities.districts, entities.churches);
+  const access = { ...reportingAccess(profile, mission, entities.districts, entities.churches), canWrite: false };
   const source = useMissionReports(profile, { mission, level: 'mission' }, entities.districts, entities.churches).finance;
   const prepared = useMemo(() => prepareFinancialReports(source.records, [mission], entities.districts, entities.churches), [source.records, mission, entities]);
   const [districtId, setDistrictId] = useState(initialContext?.districtId || 'all');
@@ -65,7 +65,7 @@ function CollectionLedger({ profile, mission, initialContext }: { profile: UserP
     sections: [{ title: 'Collections', columns: ['Church', 'Period', 'Status', 'Tithe', 'Offerings', 'Special', 'Custom', 'Total'], rows: records.map(report => [labels.church(report.churchId), `${MONTHS[report.month - 1]} ${report.year}`, report.status === 'verified' ? 'Approved' : report.status, rm(report.tithe), rm(report.offerings || 0), rm(report.specialOfferings || 0), rm(financialTotals([report]).custom), rm(report.totalIncome)]) }] });
   return <div className="space-y-5">
     <div className="admin-toolbar">
-      <h2 className="font-semibold">{mission.name} · Church Collections</h2>
+      <h2 className="font-semibold">{mission.name} · Historical Church Collections</h2>
       <div role="group" aria-label="Financial report actions" className="flex flex-wrap items-center gap-2">
         <button type="button" className={`${actionButton} border-[var(--border-hairline)] bg-[var(--bg-surface)]`} aria-label="Preview / Print Ledger" disabled={source.state === 'loading'} onClick={printLedger}>
           <Printer size={16} className="shrink-0" /><span>Preview / Print</span>

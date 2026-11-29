@@ -1,3 +1,5 @@
+import { ChurchLedgerPage } from './pages/ChurchLedgerPage';
+import { MissionContributionsPage } from './pages/MissionContributionsPage';
 import { appPath, currentAppPage } from './lib/appPaths';
 import { PrivacyPolicyPage } from './pages/PrivacyPolicyPage';
 import { AccountDeletionPage } from './pages/AccountDeletionPage';
@@ -38,7 +40,9 @@ const ROUTE_META: Record<
   activities: { title: 'Pastoral Activities', breadcrumb: 'Ministry Workspace / Activities' },
   'borang-b': { title: 'Borang B Monthly Report', breadcrumb: 'Reporting / Borang B' },
   'all-borang-b': { title: 'Mission Borang B Browser', breadcrumb: 'Reporting / All Borang B' },
-  'financial-reports': { title: 'Church Collection Reports', breadcrumb: 'Reporting / Church Collections' },
+  'church-ledger': { title: 'Church Ledger', breadcrumb: 'Reporting / Church Ledger' },
+  'historical-financial-reports': { title: 'Historical Financial Reports', breadcrumb: 'Reporting / History' },
+  'financial-reports': { title: 'Mission Contributions', breadcrumb: 'Reporting / Borang B Contributions' },
   'quarterly-departments': { title: 'Quarterly Department Reports', breadcrumb: 'Reporting / Quarterly Departments' },
   calendar: { title: 'Events & Mission Calendar', breadcrumb: 'Schedule / Calendar' },
   'appointments-todos': { title: 'Appointments & To-Do List', breadcrumb: 'Schedule / Appointments & Tasks' },
@@ -61,6 +65,7 @@ function WorkspaceRouter() {
   const navigate = (next: NavRouteId, context?: MissionReportContext) => {
     if (next === 'my-mission') next = 'my-ministry';
     if (profile?.userRole === 'union_maum' && ['activities', 'borang-b', 'appointments-todos', 'profile', 'admin-console', 'admin-hierarchy', 'admin-users', 'admin-department-forms'].includes(next)) return;
+    if (profile?.userRole === 'church_treasurer' && ['borang-b', 'all-borang-b', 'activities', 'my-ministry', 'admin-console', 'admin-users', 'quarterly-departments', 'financial-reports'].includes(next)) next = 'church-ledger';
     if (next === route) return;
     if (window.dispatchEvent(new CustomEvent('pastorpro:before-navigate', { cancelable: true }))) { setReportContext(context); setRoute(next); }
   };
@@ -201,12 +206,14 @@ function WorkspaceRouter() {
           {authError}
         </div>
       )}
-      {route === 'overview' && (profile?.userRole === 'union_maum' ? <MyMinistryPage onNavigate={navigate} onReportNavigate={(next, context) => navigate(next, context)} /> : <DashboardOverview onNavigate={navigate} />)}
-      {(route === 'my-mission' || route === 'my-ministry') && <MyMinistryPage onNavigate={navigate} onReportNavigate={(next, context) => { navigate(next, context); }} />}
-      {route === 'activities' && <ActivitiesPage />}
-      {route === 'borang-b' && <BorangBPage initialContext={reportContext} />}
+      {route === 'overview' && (profile?.userRole === 'church_treasurer' ? <ChurchLedgerPage /> : profile?.userRole === 'union_maum' ? <MyMinistryPage onNavigate={navigate} onReportNavigate={(next, context) => navigate(next, context)} /> : <DashboardOverview onNavigate={navigate} />)}
+      {(route === 'my-mission' || route === 'my-ministry') && profile.userRole !== 'church_treasurer' && <MyMinistryPage onNavigate={navigate} onReportNavigate={(next, context) => { navigate(next, context); }} />}
+      {route === 'activities' && profile.userRole !== 'church_treasurer' && <ActivitiesPage />}
+      {route === 'borang-b' && profile.userRole !== 'church_treasurer' && <BorangBPage initialContext={reportContext} />}
       {route === 'all-borang-b' && <AllBorangBPage />}
-      {route === 'financial-reports' && <FinancialReportsPage initialContext={reportContext} />}
+      {route === 'financial-reports' && (profile.userRole === 'church_treasurer' ? <ChurchLedgerPage /> : <MissionContributionsPage />)}
+      {route === 'church-ledger' && <ChurchLedgerPage />}
+      {route === 'historical-financial-reports' && <FinancialReportsPage initialContext={reportContext} />}
       {route === 'quarterly-departments' && <QuarterlyDepartmentsPage onManage={() => navigate('admin-department-forms')} />}
       {route === 'calendar' && <CalendarEventsPage />}
       {route === 'appointments-todos' && <AppointmentsTodosPage />}

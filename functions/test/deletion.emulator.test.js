@@ -30,6 +30,9 @@ test('a confirmed request removes only its caller, cleans personal subcollection
     ['financial_reports/shared']: { submittedBy: uid, submittedByName: 'Owner', tithe: 100, history: [{ editedBy: uid, editorName: 'Owner' }, { editedBy: 'someone-else', editorName: 'Other' }] },
     ['quarterly_department_reports/shared']: { submittedBy: 'someone-else', submittedByName: 'Other', editedBy: uid, editorName: 'Owner', values: { children: 5 } },
     ['missions/m/departments/d']: { name: 'Department', createdBy: uid },
+    ['churches/retained-ledger/ledger_entries/entry']: { createdBy: uid, amount: 15000, date: '2026-11-28', description: 'Church accounting record' },
+    ['churches/retained-ledger/ledger_periods/2026-11']: { reviewedBy: uid, status: 'reviewed' },
+    [`borang_contribution_verifications/${uid}_2026_11`]: { userId: uid, verifiedRole: 'districtPastor', fingerprint: 'retained-financial-source' },
     ['staff/email-linked']: { fullName: 'Owner', email, phone: '123', position: 'Pastor', isActive: true },
   })) await db.doc(path).set(data);
   const customToken = await auth.createCustomToken(uid);
@@ -40,6 +43,8 @@ test('a confirmed request removes only its caller, cleans personal subcollection
   await until(async () => (await db.doc(`account_deletion_jobs/${uid}`).get()).data()?.status === 'complete');
   await assert.rejects(auth.getUser(uid), error => error.code === 'auth/user-not-found');
   assert.equal((await db.doc(`users/${uid}`).get()).exists, false);
+  const journal = (await db.doc('churches/retained-ledger/ledger_entries/entry').get()).data(); assert.equal(journal.amount, 15000); assert.ok(journal.createdBy.startsWith('deleted_'));
+  const verification = (await db.collection('borang_contribution_verifications').get()).docs.find(doc => doc.data().fingerprint === 'retained-financial-source'); assert.ok(verification); assert.ok(verification.data().userId.startsWith('deleted_')); assert.ok(!verification.id.includes(uid));
   assert.equal((await db.doc(`users/${uid}/private/reminder`).get()).exists, false);
   assert.equal((await db.doc('activities/personal/private/child').get()).exists, false);
   assert.equal((await db.doc('activities/other-user').get()).data().note, 'Keep');

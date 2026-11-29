@@ -22,8 +22,9 @@
     "test:department-compat": "firebase emulators:exec --only firestore --project demo-pastorpro-sync 'DEPARTMENT_RULES_FILE=../pastor_report-latest/firestore.rules node --import tsx --test tests/departmentStorage.rules.test.ts'",
     "test:account-services": "firebase emulators:exec --config firebase.account-services.json --only auth,firestore,functions --project demo-pastorpro-sync 'node --test functions/test/*.emulator.test.js'",
     "test:account-guard": "firebase emulators:exec --config firebase.account-guard.json --only firestore --project demo-pastorpro-sync 'node --import tsx --test tests/accountGuard.rules.test.ts'",
-    "test:mobile": "firebase emulators:exec --config firebase.mobile-tests.json --only auth,firestore --project demo-pastorpro-sync 'node --import tsx --test tests/workspaceMobile.browser.ts'",
-    "test:user-directory-compat": "firebase emulators:exec --config firebase.union-hotfix.json --only firestore --project demo-pastorpro-sync 'USER_DIRECTORY_RULES_FILE=firebase/union-hotfix/firestore.rules node --import tsx --test tests/userDirectory.rules.test.ts'"
+    "test:mobile": "firebase emulators:exec --config firebase.mobile-tests.json --only auth,firestore,functions --project demo-pastorpro-sync 'node --import tsx --test tests/workspaceMobile.browser.ts'",
+    "test:user-directory-compat": "firebase emulators:exec --config firebase.union-hotfix.json --only firestore --project demo-pastorpro-sync 'USER_DIRECTORY_RULES_FILE=firebase/union-hotfix/firestore.rules node --import tsx --test tests/userDirectory.rules.test.ts'",
+    "test:church-ledger": "firebase emulators:exec --config firebase.church-ledger.json --only firestore --project demo-pastorpro-sync 'node --test functions/test/church-ledger.emulator.test.js && node --import tsx --test tests/churchLedgerPolicy.rules.test.ts'"
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",

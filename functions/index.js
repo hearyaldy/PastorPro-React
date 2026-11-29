@@ -77,6 +77,8 @@ async function anonymizeCollection(db, job, uid, replacement, name, group = fals
       // document ID, keeping the report itself and its statistics.
       if (name === 'borang_b_reports' && raw.userId === uid && record.id.includes(uid)) {
         const ref = db.collection(name).doc(); batch.create(ref, { ...changed, id: ref.id }); batch.delete(record.ref, { lastUpdateTime: record.updateTime });
+        const verification = await db.doc(`borang_contribution_verifications/${record.id}`).get();
+        if (verification.exists) { batch.create(db.doc(`borang_contribution_verifications/${ref.id}`), anonymizeAttribution(verification.data(), uid, replacement)); batch.delete(verification.ref); }
       } else if (!isDeepStrictEqual(raw, changed)) batch.update(record.ref, changed, { lastUpdateTime: record.updateTime });
     }
     progress = records.docs.at(-1).ref.path;
@@ -100,7 +102,7 @@ export const processAccountDeletion = onDocumentCreated({ document: 'account_del
     catch (error) { if (error.code !== 'auth/user-not-found') throw error; }
     for (const collection of PERSONAL_COLLECTIONS) await erasePersonal(db, job, uid, collection);
     for (const collection of SHARED_COLLECTIONS) await anonymizeCollection(db, job, uid, current.replacement, collection, false, identity);
-    for (const collection of ['departments', 'reports']) await anonymizeCollection(db, job, uid, current.replacement, collection, true, identity);
+    for (const collection of ['departments', 'reports', 'ledger_entries', 'ledger_periods', 'ledger_events', 'ledger_drafts']) await anonymizeCollection(db, job, uid, current.replacement, collection, true, identity);
     // Authentication goes first so the old login cannot recreate a missing profile.
     try { await getAuth().deleteUser(uid); } catch (error) { if (error.code !== 'auth/user-not-found') throw error; }
     await db.recursiveDelete(db.doc(`users/${uid}`));
@@ -112,3 +114,8 @@ export const processAccountDeletion = onDocumentCreated({ document: 'account_del
     throw error;
   }
 });
+
+// Church ledger and mission contributions are separate, authorized reporting domains.
+import { churchLedgerHandler, missionContributionsHandler } from './church-ledger.js';
+export const churchLedger = onCall({ region, timeoutSeconds: 60, maxInstances: 5 }, churchLedgerHandler);
+export const missionContributions = onCall({ region, timeoutSeconds: 60, maxInstances: 5 }, missionContributionsHandler);

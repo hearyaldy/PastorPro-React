@@ -1,3 +1,4 @@
+import { MissionContributionsPanel } from './MissionContributionsPanel';
 import { createHierarchyLabels } from '../lib/hierarchyLabels';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Building2, ChevronLeft, ChevronRight, Church as ChurchIcon, FileSpreadsheet, Layers, Printer, RefreshCw } from 'lucide-react';
@@ -100,7 +101,8 @@ export function MissionReportingDashboard(props: Props & {
         </div>}
       </div>
     </div>
-    {props.showSummary !== false && <MissionReportSummary {...props} mode={props.summaryMode} scope={scope} year={year} month={month} finance={sources.finance} borang={sources.borang} />}
+    {props.showSummary !== false && props.profile.userRole !== 'church_treasurer' && <MissionContributionsPanel missionId={props.mission.id} districtId={scope.level === 'mission' ? undefined : scope.level === 'church' ? props.churches.find(church => church.id === scope.churchId)?.districtId : scope.districtId} year={year} month={month} />}
+    {props.showSummary !== false && <details><summary className="cursor-pointer text-sm">Historical collection reconciliation and ministry statistics (not mission contributions)</summary><MissionReportSummary {...props} mode={props.summaryMode} scope={scope} year={year} month={month} finance={sources.finance} borang={sources.borang} /></details>}
     {props.children?.(scope, year, month, scopedChurches)}
   </section>;
 }
@@ -109,7 +111,7 @@ export function MissionReportSummary({ profile, mission, districts, churches, sc
   mode?: 'overview' | 'reports';
   scope: ReportingScope; year: number; month: number; finance: ReportSource<FinancialReport>; borang: ReportSource<BorangBReport>;
 }) {
-  const access = reportingAccess(profile, mission, districts, churches);
+  const access = { ...reportingAccess(profile, mission, districts, churches), canWrite: false };
   const model = useMemo(() => aggregateMissionReports({ scope, profile, year, month, districts, churches, financial: finance.records, borang: borang.records }), [scope, profile, year, month, districts, churches, finance.records, borang.records]);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('all');

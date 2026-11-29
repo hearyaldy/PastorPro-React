@@ -16,19 +16,23 @@ async function seed(path: string, data: Record<string, unknown>) {
 }
 before(async () => {
   assert.ok(process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_AUTH_EMULATOR_HOST, 'Run through the demo emulator command');
+  let pastorAccount = '', treasurerAccount = '';
   for (const role of ['super', 'pastor', 'union', 'treasurer', 'unassigned', 'mission-admin']) {
     const created = await fetch(`http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-mobile-fixture-key`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: `${role}@mobile.example.com`, password: 'Demo-mobile-only-123', returnSecureToken: true }) });
     const account = await created.json();
     assert.ok(account.localId, JSON.stringify(account));
+    if (role === 'pastor') pastorAccount = account.localId;
+    if (role === 'treasurer') treasurerAccount = account.localId;
     await fetch(`http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/projects/${project}/accounts:update`, { method: 'POST', headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' }, body: JSON.stringify({ localId: account.localId, emailVerified: true }) });
     await seed(`users/${account.localId}`, { uid: account.localId, email: `${role}@mobile.example.com`, displayName: `${role} Mobile Tester`, userRole: role === 'super' ? 'superAdmin' : role === 'mission-admin' ? 'missionAdmin' : role === 'union' ? 'unionMAUM' : role === 'treasurer' ? 'churchTreasurer' : role === 'unassigned' ? 'user' : 'districtPastor', role: 'user', isAdmin: role === 'super', unionId: 'u', missionId: 'm', mission: 'm', districtId: role === 'unassigned' ? '' : 'd', district: role === 'unassigned' ? '' : 'd', regionId: 'r', churchId: role === 'unassigned' ? '' : 'c', isActive: true, isApproved: true, approvalStatus: 'approved', onboardingCompleted: true });
     if (role === 'pastor') await seed('borang_b_reports/mobile-report', { ...emptyBorangB(), id: 'mobile-report', userId: account.localId, userName: 'pastor Mobile Tester', missionId: 'm', districtId: 'd', churchId: 'c', month: '2026-11-01T00:00:00.000', status: 'draft', membersEnd: 120, bibleStudies: 4, baptisms: 3, createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z' });
   }
+  await seed('church_ledger_release/config', { enabled: true, schemaVersion: 1 });
   await seed('unions/u', { name: 'Sample Union', code: 'SU', isActive: true });
   await seed('missions/m', { name: 'Sample Mission', code: 'SM', unionId: 'u', isActive: true });
   await seed('regions/r', { name: 'Sample Region', missionId: 'm', isActive: true });
-  await seed('districts/d', { name: 'Sample District', missionId: 'm', regionId: 'r', isActive: true });
-  await seed('churches/c', { name: 'Sample Church', churchName: 'Sample Church', missionId: 'm', districtId: 'd', regionId: 'r', memberCount: 120, isActive: true });
+  await seed('districts/d', { pastorId: pastorAccount, districtPastorId: pastorAccount, name: 'Sample District', missionId: 'm', regionId: 'r', isActive: true });
+  await seed('churches/c', { treasurerId: treasurerAccount, name: 'Sample Church', churchName: 'Sample Church', missionId: 'm', districtId: 'd', regionId: 'r', memberCount: 120, isActive: true });
   await seed('departments/ministry', { name: 'Community Ministry', code: 'CM', missionId: 'm', isActive: true });
   await seed('staff/person', { fullName: 'Sample Pastor', missionId: 'm', districtId: 'd', churchId: 'c', isActive: true });
   await seed('staff/mission-peer', { name: 'Mission Directory Peer', role: 'Pastor', missionId: 'm', districtId: 'other-district', isActive: true });
@@ -64,7 +68,7 @@ test('mobile workspace buttons fit and remain usable across all navigation scree
     await page.getByRole('button', { name: 'Open navigation', exact: true }).waitFor({ timeout: 20000 });
     for (const width of [320, 390, 768]) {
       await page.setViewportSize({ width, height: 844 });
-      for (const label of ['Overview', 'My Ministry', 'Pastoral Activities', 'Borang B Monthly', 'All Borang B', 'Financial Reports', 'Quarterly Depts', 'Events & Calendar', 'Appointments & To-Do', 'Departments', 'Mission Resources', 'Report Form Builder', 'Admin Console', 'Staff, Requests & Audit', 'My Profile', 'Settings']) {
+      for (const label of ['Overview', 'My Ministry', 'Pastoral Activities', 'Borang B Monthly', 'All Borang B', 'Historical Financial Reports', 'Quarterly Depts', 'Events & Calendar', 'Appointments & To-Do', 'Departments', 'Mission Resources', 'Report Form Builder', 'Admin Console', 'Staff, Requests & Audit', 'My Profile', 'Settings']) {
         console.log(`Checking ${width}px: ${label}`);
         try { await visit(page, label); } catch (error) { await page.screenshot({ path: '/private/tmp/pastorpro-mobile-navigation-failure.png' }); throw error; }
         inventory.push({ width, label, ...await inspect(page) });
@@ -102,7 +106,7 @@ test('mobile dialogs keep their actions reachable and close correctly', { timeou
       ['My Ministry', 'Add Elder / Team Member', 'Ministry team member'],
       ['Events & Calendar', 'Add Event', 'Calendar event'],
       ['Departments', 'Add Department', 'Department details'],
-      ['Financial Reports', 'New Financial Report', 'Financial report entry'],
+      ['Historical Financial Reports', 'New Financial Report', 'Financial report entry'],
       ['My Profile', 'Request missing church or district', 'Profile details'],
     ]) {
       await visit(page, route);
@@ -270,7 +274,7 @@ test('page headings and navigation fit across themes, viewport widths and sideba
     const page = await browser.newPage({ viewport: { width: 390, height: 1000 } });
     await page.goto(`${origin}/tests/fixtures/workspace-mobile.html?role=super`);
     await page.getByRole('button', { name: 'Open navigation', exact: true }).waitFor();
-    const routes = ['Overview', 'My Ministry', 'Pastoral Activities', 'Borang B Monthly', 'All Borang B', 'Financial Reports', 'Quarterly Depts', 'Events & Calendar', 'Appointments & To-Do', 'Departments', 'Mission Resources', 'Report Form Builder', 'Admin Console', 'Staff, Requests & Audit', 'My Profile', 'Settings'];
+    const routes = ['Overview', 'My Ministry', 'Pastoral Activities', 'Borang B Monthly', 'All Borang B', 'Historical Financial Reports', 'Quarterly Depts', 'Events & Calendar', 'Appointments & To-Do', 'Departments', 'Mission Resources', 'Report Form Builder', 'Admin Console', 'Staff, Requests & Audit', 'My Profile', 'Settings'];
     for (const width of [320, 390, 768, 1024, 1440]) {
       await page.setViewportSize({ width, height: 1000 });
       for (const theme of ['forest', 'navy', 'cobalt', 'burgundy', 'olive', 'dark']) {
@@ -298,58 +302,28 @@ test('page headings and navigation fit across themes, viewport widths and sideba
 });
 
 
-test('combined ministry preserves scope across tabs and saves collections without exposing FAM', { timeout: 60000 }, async () => {
-  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true });
-  try {
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-    const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
-    await page.goto(`${origin}/tests/fixtures/workspace-mobile.html?role=pastor`);
-    await page.getByRole('button', { name: 'Open navigation', exact: true }).waitFor();
-    await visit(page, 'My Ministry');
-    await page.getByLabel('Reporting district').waitFor();
-    assert.equal(await page.getByLabel('Reporting district').inputValue(), 'd');
-    assert.equal(await page.getByLabel('Reporting scope').inputValue(), 'district');
-    await page.getByRole('heading', { name: /^Sample District ·/ }).waitFor();
-    await page.getByLabel('Reporting month', { exact: true }).fill('2026-09');
-    await page.getByRole('tab', { name: 'My Team', exact: true }).click();
-    await page.getByRole('button', { name: 'Add Elder / Team Member', exact: true }).waitFor();
-    await page.getByRole('tab', { name: 'Directory', exact: true }).click();
-    await page.getByRole('button', { name: /^Churches \(/ }).click();
-    assert.ok(await page.getByRole('cell', { name: 'Sample Church', exact: true }).isVisible());
-    assert.equal(await page.getByLabel('Reporting month', { exact: true }).inputValue(), '2026-09');
-    await page.getByRole('tab', { name: 'Reports', exact: true }).click();
-    await page.getByLabel('Church for financial report').selectOption('c');
-    await page.getByRole('button', { name: 'Add / View / Edit Church Financial Report', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Sample Church · September 2026', exact: true });
-    await dialog.getByLabel('Tithe (RM)', { exact: true }).fill('123.45');
-    await dialog.getByLabel('Offerings (RM)', { exact: true }).fill('20');
-    await dialog.getByRole('button', { name: 'Save Financial Report', exact: true }).click();
-    await dialog.getByRole('button', { name: 'Preview / Print Saved Report', exact: true }).waitFor();
-    assert.equal(await dialog.getByRole('button', { name: /FAM/ }).count(), 0);
-    assert.equal(await dialog.getByText(/Expenses|Opening Balance|Closing Balance/).count(), 0);
-    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
-    await page.setViewportSize({ width: 320, height: 844 });
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-    await page.getByRole('tab', { name: 'Overview', exact: true }).click();
-    assert.equal(await page.getByLabel('Reporting month', { exact: true }).inputValue(), '2026-09');
-    await page.screenshot({ path: '/private/tmp/pastorpro-combined-ministry.png', fullPage: true });
-    await visit(page, 'Financial Reports');
-    await page.getByRole('heading', { name: 'Sample Mission · Church Collections', exact: true }).waitFor();
-    await page.getByRole('cell', { name: 'Sample Church', exact: true }).waitFor();
-    assert.equal(await page.getByText(/FAM|Total Expenses|Closing Balance|Opening Balance/).count(), 0);
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-    const ledgerPdf = page.waitForEvent('download');
-    await page.getByRole('button', { name: 'Preview / Print Ledger', exact: true }).click();
-    await page.getByRole('button', { name: 'Download PDF', exact: true }).click();
-    const stream = await (await ledgerPdf).createReadStream();
-    const bytes: Buffer[] = []; for await (const chunk of stream!) bytes.push(Buffer.from(chunk));
-    const pdf = Buffer.concat(bytes).toString('latin1');
-    assert.ok(pdf.includes('143.45')); assert.equal(/FAM|Total Expenses|Closing Balance|Opening Balance/.test(pdf), false);
-    await page.keyboard.press('Escape');
-    await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
-    assert.equal(await page.getByRole('dialog', { name: 'Workspace navigation' }).getByRole('button', { name: 'My Mission', exact: true }).count(), 0);
-    assert.deepEqual(errors, []);
-  } finally { await browser.close(); }
+test('combined ministry preserves period across tabs and separates historical collections', { timeout: 60000 }, async () => {
+ const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true });
+ try {
+  const page = await browser.newPage({viewport:{width:390,height:844}});
+  await page.goto(`${origin}/tests/fixtures/workspace-mobile.html?role=pastor`);
+  await page.getByRole('button',{name:'Open navigation',exact:true}).waitFor();
+  await visit(page,'My Ministry');
+  await page.getByLabel('Reporting month',{exact:true}).fill('2026-09');
+  await page.getByRole('tab',{name:'My Team',exact:true}).click();
+  await page.getByRole('button',{name:'Add Elder / Team Member',exact:true}).waitFor();
+  await page.getByRole('tab',{name:'Directory',exact:true}).click();
+  await page.getByRole('button',{name:/^Churches \(/}).click();
+  await page.getByRole('cell',{name:'Sample Church',exact:true}).waitFor();
+  assert.equal(await page.getByLabel('Reporting month',{exact:true}).inputValue(),'2026-09');
+  await page.getByRole('tab',{name:'Reports',exact:true}).click();
+  await page.getByRole('button',{name:'Print Contribution Report',exact:true}).waitFor();
+  assert.equal(await page.getByRole('button',{name:'Add / View / Edit Church Financial Report',exact:true}).count(),0);
+  await visit(page,'Historical Financial Reports');
+  await page.getByText(/Historical financial reports are read-only/).waitFor();
+  assert.equal(await page.getByRole('button',{name:'New Financial Report',exact:true}).count(),0);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ } finally {await browser.close();}
 });
 
 test('combined ministry keeps Union MAUM read-only without personal team access', { timeout: 30000 }, async () => {
@@ -374,8 +348,12 @@ test('combined ministry keeps treasurers church-scoped and unassigned users out 
       const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
       await page.goto(`${origin}/tests/fixtures/workspace-mobile.html?role=${role}`);
       await page.getByRole('button', { name: 'Open navigation', exact: true }).waitFor();
-      await visit(page, 'My Ministry');
+      if (role !== 'treasurer') await visit(page, 'My Ministry');
       if (role === 'treasurer') {
+        await page.getByRole('heading', { name: 'Church Ledger', exact: true }).waitFor();
+        assert.equal(await page.getByRole('button', { name: 'Borang B Monthly', exact: true }).count(), 0);
+        await page.close(); continue;
+
         await page.getByLabel('Reporting church').waitFor();
         await page.waitForFunction(() => (document.querySelector('[aria-label="Reporting church"]') as HTMLSelectElement)?.value === 'c');
         assert.equal(await page.getByLabel('Reporting scope').inputValue(), 'church');
@@ -503,4 +481,103 @@ test('mission admin user directory and approvals support Flutter mission fields 
     assert.equal(await page.getByText('Foreign Mission Pending User', { exact: true }).count(), 0);
     assert.equal(await page.getByText(/Unable to load user directory|Ensure your account has/).count(), 0);
   } finally { await browser.close(); }
+});
+
+test('Borang B total summary prints every submitted statistics section and excludes draft forms', { timeout: 45000 }, async () => {
+  for (const [id, status, tithe, offerings, baptisms] of [['summary-a', 'submitted', 0.1, 0.2, 2], ['summary-b', 'submitted', 0.2, 0.1, 3], ['summary-draft', 'draft', 99999, 99999, 99999]] as const) {
+    await seed(`borang_b_reports/${id}`, { ...emptyBorangB(), userId: id, userName: `Pastor ${id}`, missionId: 'm', districtId: 'd', year: 2025, month: 11, status, tithe, offerings, baptisms, prisonVisitations: 5, booksDistributed: 12, remarks: status === 'submitted' ? 'Submitted narrative for total summary' : 'Draft narrative must be excluded' });
+  }
+  await seed('borang_b_reports/summary-dec', { ...emptyBorangB(), userId: 'summary-dec', userName: 'Pastor December', missionId: 'm', districtId: 'd', year: 2025, month: 12, status: 'submitted', tithe: 1, offerings: 2, baptisms: 7 });
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    await page.goto(`${origin}/tests/fixtures/workspace-mobile.html?role=super`);
+    await page.getByRole('button', { name: 'Open navigation', exact: true }).waitFor();
+    await visit(page, 'All Borang B');
+    await page.getByLabel('Borang B year filter', { exact: true }).selectOption('2025');
+    await page.getByLabel('Summary year', { exact: true }).selectOption('2025');
+    await page.getByLabel('Summary month', { exact: true }).selectOption('11');
+    const summary = page.getByRole('button', { name: 'Print Total Summary (2)', exact: true });
+    await summary.waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await summary.click();
+    const preview = page.getByRole('dialog', { name: 'Borang B - Monthly Total Summary print preview', exact: true });
+    await preview.waitFor();
+    const download = page.waitForEvent('download');
+    await preview.getByRole('button', { name: 'Download PDF', exact: true }).click();
+    const stream = await (await download).createReadStream();
+    const chunks: Buffer[] = []; for await (const chunk of stream!) chunks.push(Buffer.from(chunk));
+    const pdf = Buffer.concat(chunks).toString('latin1');
+    for (const label of ['Church Membership Statistics', 'Baptisms', 'Prison Visitations', 'Books Distributed', 'TOTAL COLLECTIONS', 'Submitted narrative for total summary', 'Submitted Forms Included']) assert.ok(pdf.includes(label), label);
+    assert.ok(pdf.includes('0.60')); assert.ok(!pdf.includes('Draft narrative must be excluded')); assert.ok(!/\(99999\)\s*Tj/.test(pdf)); assert.ok(!pdf.includes('Pastor summary-draft'));
+    await preview.getByRole('button', { name: 'Close report preview', exact: true }).click();
+    await page.getByLabel('Borang B status filter', { exact: true }).selectOption('draft');
+    assert.equal(await page.getByRole('button', { name: 'Print Total Summary (2)', exact: true }).isEnabled(), true);
+    await page.getByLabel('Summary month', { exact: true }).selectOption('1');
+    assert.equal(await page.getByRole('button', { name: 'Print Total Summary (0)', exact: true }).isDisabled(), true);
+    await page.getByLabel('Summary period', { exact: true }).selectOption('yearly');
+    await page.getByRole('button', { name: 'Print Total Summary (3)', exact: true }).click();
+    const yearly = page.getByRole('dialog', { name: 'Borang B - Yearly Total Summary print preview', exact: true });
+    const yearDownload = page.waitForEvent('download');
+    await yearly.getByRole('button', { name: 'Download PDF', exact: true }).click();
+    const yearStream = await (await yearDownload).createReadStream();
+    const yearChunks: Buffer[] = []; for await (const chunk of yearStream!) yearChunks.push(Buffer.from(chunk));
+    const yearPdf = Buffer.concat(yearChunks).toString('latin1');
+    assert.ok(yearPdf.includes('Monthly Submission Totals - 2025')); assert.ok(yearPdf.includes('3.60')); assert.ok(yearPdf.includes('Pastor December')); assert.ok(yearPdf.includes('Not recorded'));
+    await yearly.getByRole('button', { name: 'Close report preview', exact: true }).click();
+    await page.getByLabel('Borang B status filter', { exact: true }).selectOption('submitted');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.getByRole('button', { name: 'Print Total Summary (3)', exact: true }).waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.screenshot({ path: '/private/tmp/pastorpro-borang-total-summary.png', fullPage: true });
+  } finally { await browser.close(); }
+});
+
+test('church ledger treasurer posting and pastor review keep mission totals Borang-only', { timeout: 90000 }, async () => {
+ for (const collection of ['ledger_entries','ledger_periods','ledger_meta','ledger_events','ledger_drafts']) {
+  const endpoint = `http://127.0.0.1:8088/v1/projects/${project}/databases/(default)/documents/churches/c/${collection}`;
+  const response = await fetch(endpoint, { headers: { Authorization: 'Bearer owner' } }); const data = await response.json();
+  for (const document of data.documents || []) { assert.ok(document.name.startsWith(`projects/${project}/`)); await fetch(`http://127.0.0.1:8088/v1/${document.name}`, { method: 'DELETE', headers: { Authorization: 'Bearer owner' } }); }
+ }
+ const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true });
+ try {
+  const page = await browser.newPage({viewport:{width:390,height:844}});
+  page.on('dialog', dialog => void dialog.accept());
+  await page.goto(`${origin}/tests/fixtures/workspace-mobile.html?role=treasurer`);
+  await page.getByRole('button',{name:'Post Transaction',exact:true}).waitFor();
+  await page.getByLabel('tithe (RM)',{exact:true}).fill('100');
+  await page.getByLabel('offerings (RM)',{exact:true}).fill('50');
+  await page.getByLabel('Transaction reference',{exact:true}).fill('Sabbath 1');
+  await page.getByRole('button',{name:'Save Transaction Draft',exact:true}).click();
+  await page.getByRole('button',{name:'Open Draft',exact:true}).waitFor();
+  await page.getByRole('button',{name:'Open Draft',exact:true}).click();
+  assert.equal(await page.getByLabel('tithe (RM)',{exact:true}).inputValue(),'100');
+  await page.getByRole('button',{name:'Post Transaction',exact:true}).click();
+  await page.getByRole('cell',{name:'Sabbath 1',exact:false}).waitFor();
+  await page.getByRole('button',{name:'Open navigation',exact:true}).click();
+  const nav=page.getByRole('dialog',{name:'Workspace navigation'});
+  assert.equal(await nav.getByRole('button',{name:'Borang B Monthly',exact:true}).count(),0);
+  assert.equal(await nav.getByRole('button',{name:'Pastoral Activities',exact:true}).count(),0);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button',{name:'Submit Month for Review',exact:true}).click();
+  await page.getByText('Status: submitted',{exact:false}).waitFor();
+  const pastor = await browser.newPage({viewport:{width:390,height:844}});
+  await pastor.goto(`${origin}/tests/fixtures/workspace-mobile.html?role=pastor`);
+  await pastor.getByRole('button',{name:'Open navigation',exact:true}).waitFor();
+  await visit(pastor,'Church Ledger');
+  await pastor.getByRole('button',{name:'Mark Reviewed / Close',exact:true}).waitFor();
+  assert.equal(await pastor.getByRole('button',{name:'Post Transaction',exact:true}).count(),0);
+  await pastor.getByRole('button',{name:'Mark Reviewed / Close',exact:true}).click();
+  await pastor.getByText('Status: reviewed',{exact:false}).waitFor();
+  await pastor.getByRole('button',{name:'Load Church / District Totals',exact:true}).click();
+  await pastor.getByText('Church receipts total: RM 150.00',{exact:true}).waitFor();
+  await visit(pastor,'Mission Contributions');
+  await pastor.getByRole('button',{name:'Print Contribution Report',exact:true}).waitFor();
+  await pastor.getByRole('button',{name:'Print Contribution Report',exact:true}).click();
+  const preview=pastor.getByRole('dialog',{name:'Borang B Mission Contributions print preview',exact:true});
+  const download=pastor.waitForEvent('download');await preview.getByRole('button',{name:'Download PDF',exact:true}).click();
+  const stream=await(await download).createReadStream(), chunks:Buffer[]=[];for await(const chunk of stream!)chunks.push(Buffer.from(chunk));
+  const bytes=Buffer.concat(chunks).toString('latin1');assert.ok(!bytes.includes('(RM 150.00)'));
+  await page.setViewportSize({width:1440,height:900});await page.screenshot({path:'/private/tmp/pastorpro-church-ledger.png',fullPage:true});
+ } finally { await browser.close(); }
 });

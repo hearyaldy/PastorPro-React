@@ -842,7 +842,7 @@ service cloud.firestore {
     // Financial Reports (Church Treasurer + Mission Leadership)
     match /financial_reports/{reportId} {
       // Numeric legacy records use the same district boundary as canonical edits.
-      allow update: if existing().month is int && isValidId(reportId) &&
+      allow update: if !hasRole(callerDoc(), ['churchTreasurer', 'church_treasurer']) && existing().month is int && isValidId(reportId) &&
         hasRole(callerDoc(), ['district_pastor', 'districtPastor']) && isDistrictPastorFor(existing().districtId) && callerMissionId() == existing().missionId &&
         churchMatchesFinancial(existing()) && isValidFinancialReport(incoming()) &&
         existing().status in ['draft', 'submitted'] && incoming().status in ['draft', 'submitted'] &&
@@ -850,11 +850,11 @@ service cloud.firestore {
         incoming().updatedAt == request.time;
       allow read: if isUnionReaderFor(resource.data.get('missionId', resource.data.get('mission', '')));
       allow read: if !isUnionObserver() && isActiveUser() && isDistrictFinancialReader(existing());
-      allow create: if isActiveWriter() && isValidId(reportId) && validCanonicalFinancial(incoming(), reportId) &&
+      allow create: if !hasRole(callerDoc(), ['churchTreasurer', 'church_treasurer']) && isActiveWriter() && isValidId(reportId) && validCanonicalFinancial(incoming(), reportId) &&
         incoming().keys().hasOnly(canonicalFinancialKeys()) && incoming().submittedBy == request.auth.uid &&
         incoming().createdAt == request.time && churchMatchesFinancial(incoming()) &&
         (isMissionAdminFor(incoming().missionId) || isDistrictPastorFor(incoming().districtId) || isChurchTreasurerFor(incoming().churchId));
-      allow update: if existing().month is timestamp && isActiveWriter() && isValidId(reportId) && validCanonicalFinancial(incoming(), reportId) &&
+      allow update: if !hasRole(callerDoc(), ['churchTreasurer', 'church_treasurer']) && existing().month is timestamp && isActiveWriter() && isValidId(reportId) && validCanonicalFinancial(incoming(), reportId) &&
         incoming().diff(existing()).affectedKeys().hasOnly(canonicalFinancialKeys()) &&
         incoming().churchId == existing().churchId && incoming().missionId == existing().missionId &&
         incoming().districtId == existing().districtId && incoming().month == existing().month && incoming().year == existing().year &&
@@ -873,7 +873,7 @@ service cloud.firestore {
         (hasRole(callerDoc(), ['church_treasurer', 'churchTreasurer']) && existing().churchId == callerDoc().get('churchId', '')) ||
         isMissionLeadershipFor(existing().get('missionId', ''))
       );
-      allow create: if isValidId(reportId) && isActiveWriter() &&
+      allow create: if !hasRole(callerDoc(), ['churchTreasurer', 'church_treasurer']) && isValidId(reportId) && isActiveWriter() &&
         isValidFinancialReport(incoming()) &&
         incoming().submittedBy == request.auth.uid &&
         incoming().createdAt == request.time &&
@@ -882,7 +882,7 @@ service cloud.firestore {
           isMissionAdminFor(incoming().missionId) ||
           isChurchTreasurerFor(incoming().churchId)
         );
-      allow update: if isValidId(reportId) && isActiveWriter() &&
+      allow update: if !hasRole(callerDoc(), ['churchTreasurer', 'church_treasurer']) && isValidId(reportId) && isActiveWriter() &&
         isValidFinancialReport(incoming()) &&
         incoming().churchId == existing().churchId &&
         incoming().missionId == existing().missionId &&
@@ -1083,27 +1083,27 @@ service cloud.firestore {
 
     // Borang B Monthly Pastoral Reports
     match /borang_b_reports/{reportId} {
-      allow read: if isUnionReaderFor(resource.data.get('missionId', resource.data.get('mission', '')));
-      allow read: if !isUnionObserver() && isActiveUser() && hasRole(callerDoc(), ['district_pastor', 'districtPastor']) && isValidId(callerDistrictId()) && existing().get('districtId', '') == callerDistrictId();
-      allow get: if !isUnionObserver() && isValidId(reportId) && isActiveUser() && (
+      allow read: if !hasRole(callerDoc(), ['churchTreasurer', 'church_treasurer']) && isUnionReaderFor(resource.data.get('missionId', resource.data.get('mission', '')));
+      allow read: if !hasRole(callerDoc(), ['churchTreasurer', 'church_treasurer']) && !isUnionObserver() && isActiveUser() && hasRole(callerDoc(), ['district_pastor', 'districtPastor']) && isValidId(callerDistrictId()) && existing().get('districtId', '') == callerDistrictId();
+      allow get: if !hasRole(callerDoc(), ['churchTreasurer', 'church_treasurer']) && !isUnionObserver() && isValidId(reportId) && isActiveUser() && (
         existing().userId == request.auth.uid ||
         isMissionLeadershipFor(existing().get('missionId', ''))
       );
-      allow list: if !isUnionObserver() && isActiveUser() && (
+      allow list: if !hasRole(callerDoc(), ['churchTreasurer', 'church_treasurer']) && !isUnionObserver() && isActiveUser() && (
         existing().userId == request.auth.uid ||
         isMissionLeadershipFor(existing().get('missionId', ''))
       );
-      allow create: if isValidId(reportId) && isActiveWriter() &&
+      allow create: if !hasRole(callerDoc(), ['churchTreasurer', 'church_treasurer']) && isValidId(reportId) && isActiveWriter() &&
         isValidBorangB(incoming()) && incoming().keys().hasOnly(borangBKeys()) &&
         incoming().id == reportId && incoming().userId == request.auth.uid;
-      allow update: if isValidId(reportId) && isActiveWriter() &&
+      allow update: if !hasRole(callerDoc(), ['churchTreasurer', 'church_treasurer']) && isValidId(reportId) && isActiveWriter() &&
         isValidBorangB(incoming()) && incoming().diff(existing()).affectedKeys().hasOnly(borangBKeys()) &&
         incoming().id == reportId && incoming().userId == existing().userId &&
         (incoming().createdAt == existing().createdAt || (existing().month is int && existing().createdAt is timestamp)) && (
           existing().userId == request.auth.uid ||
           isAdmin()
         );
-      allow delete: if isValidId(reportId) && isActiveWriter() && (
+      allow delete: if !hasRole(callerDoc(), ['churchTreasurer', 'church_treasurer']) && isValidId(reportId) && isActiveWriter() && (
         existing().userId == request.auth.uid || isAdmin()
       );
     }

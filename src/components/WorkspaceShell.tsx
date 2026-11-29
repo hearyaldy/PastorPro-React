@@ -38,6 +38,8 @@ export type NavRouteId =
   | 'borang-b'
   | 'all-borang-b'
   | 'financial-reports'
+  | 'church-ledger'
+  | 'historical-financial-reports'
   | 'quarterly-departments'
   | 'calendar'
   | 'appointments-todos'
@@ -110,14 +112,16 @@ export function WorkspaceShell({
       label: 'Ministry Workspace',
       items: [
         { id: 'overview', label: 'Overview', icon: LayoutDashboard, visible: true },
-        { id: 'my-ministry', label: 'My Ministry', icon: HeartHandshake, visible: true },
-        { id: 'activities', label: 'Pastoral Activities', icon: Activity, visible: profile?.userRole !== 'union_maum' },
+        { id: 'my-ministry', label: 'My Ministry', icon: HeartHandshake, visible: profile?.userRole !== 'church_treasurer' },
+        { id: 'activities', label: 'Pastoral Activities', icon: Activity, visible: profile?.userRole !== 'union_maum' && profile?.userRole !== 'church_treasurer' },
       ],
     },
     {
       label: 'Reporting & Ledgers',
       items: [
-        { id: 'borang-b', label: 'Borang B Monthly', icon: BookOpen, visible: profile?.userRole !== 'union_maum' },
+        { id: 'church-ledger', label: 'Church Ledger', icon: FileSpreadsheet, visible: !!profile?.isActive && ['church_treasurer', 'district_pastor', 'admin', 'super_admin'].includes(profile.userRole) },
+        { id: 'historical-financial-reports', label: 'Historical Financial Reports', icon: FileText, visible: capabilities.canSubmitFinancialReports || capabilities.canAccessAllFinancialReports },
+        { id: 'borang-b', label: 'Borang B Monthly', icon: BookOpen, visible: profile?.userRole !== 'union_maum' && profile?.userRole !== 'church_treasurer' },
         {
           id: 'all-borang-b',
           label: 'All Borang B',
@@ -126,11 +130,10 @@ export function WorkspaceShell({
         },
         {
           id: 'financial-reports',
-          label: 'Financial Reports',
+          label: 'Mission Contributions',
           icon: FileSpreadsheet,
           visible:
-            capabilities.canSubmitFinancialReports ||
-            capabilities.canAccessAllFinancialReports,
+            profile?.userRole !== 'church_treasurer' && (capabilities.canSubmitFinancialReports || capabilities.canAccessAllFinancialReports),
         },
         {
           id: 'quarterly-departments',

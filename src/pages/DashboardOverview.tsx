@@ -298,10 +298,10 @@ export function DashboardOverview({
             <div>
               <div className="flex items-center gap-2 text-sm font-semibold">
                 <FileSpreadsheet className="w-4 h-4 text-[var(--accent-primary)]" />
-                <span>Financial Reports</span>
+                <span>Mission Contributions</span>
               </div>
               <p className="text-xs text-[var(--text-secondary)] mt-1.5 leading-relaxed">
-                Review monthly church tithe, offerings, special and custom collections, and export reports.
+                Review mission contributions from submitted district pastor Borang B reports.
               </p>
             </div>
             <ArrowRight className="w-4 h-4 text-[var(--text-muted)] shrink-0 mt-0.5" />

@@ -1751,3 +1751,322 @@ statuses remain unchanged; do not deploy the entire React rule file as a workaro
       rules, accounts, migrations or provider settings were deployed/changed.
 
 Broad synchronization phases and remaining real-account verification stay open.
+
+
+## Full Borang B submitted summary printing — 2026-11-29
+
+- [x] Retain the simple Print report list/tracker and add Print Total Summary
+      with an included-submission count in All Borang B. Report-list mode follows
+      district/month/year/status/search filters; tracker mode follows its period
+      and visible district/compliance filters. Only submitted forms are included;
+      disable the action when no submitted forms match or reports are loading.
+- [x] Print all shared Borang B numeric sections, including zero values, and
+      separate legacy recorded activities without counting aliases twice. Add
+      per-form Other Activities, Challenges and Remarks, and a source-form list
+      showing readable mission/district/pastor/period names. Use existing PDF
+      preview/download/print/share; saved forms are not modified.
+- [x] Sum collection values in cents. Count each document ID once; flag multiple
+      submitted documents for the same pastor/month rather than silently choosing
+      or dropping versions. Totals include all distinct submitted forms matching
+      filters; the PDF explicitly warns to review duplicate submissions before
+      treating figures as official totals.
+- [x] Explicitly label beginning/end membership sums as reported snapshots,
+      which may repeat members across months/forms and are not unique membership.
+      Keep existing on-screen highest-membership semantics unchanged.
+- [x] Clear report data when access/scope changes or the listener fails so stale
+      records are not included in a new printout. No query scope, rules or backend
+      permission changes. Add accessible filter labels.
+- [x] All 57 unit tests pass, covering every shared field, draft exclusion,
+      document deduplication, money precision, alias handling, duplicate warnings,
+      narratives/source lists and paginated PDFs. TypeScript/production build pass.
+- [x] Demo-emulator Chrome check passes: filtered full PDF includes all sections
+      and remarks, correct collection total, excludes drafts, disables draft-only
+      summaries and fits desktop/mobile widths. Desktop screenshot reviewed.
+      A first raw-PDF test matched drawing-coordinate digits; the assertion now
+      checks text content/source identity instead. Whitespace check passes.
+- [ ] Verify live signed-in user data and publish this new print option if requested.
+      No production report, Flutter source, commit or deployment changed in this
+      print feature implementation; broad synchronization phases stay unchanged.
+
+
+## Monthly/yearly full-field Borang B summary clarification — 2026-11-29
+
+The user clarified that the printout must contain every Borang B field and totals
+for all submitted reports in a month or year. This supersedes the earlier summary
+selection based on report-list search/status filters.
+
+- [x] Verify every shared numeric and written answer against Flutter's
+      lib/models/borang_b_model.dart. All numeric fields are already in the shared
+      section schema; preserve that contract and include zero-valued fields.
+- [x] Add a dedicated Full Borang B Summary panel with Monthly/Yearly period,
+      year, optional month, district selection and included-submission count.
+      The selected period uses all authorized submitted forms in that scope,
+      regardless of unrelated report-browser search/status/compliance filters.
+- [x] Print explicit Monthly/Yearly titles and selected period. Annual reports
+      total every numeric field over the year's submissions and add a 12-month
+      submission/collection breakdown. Written sections always appear for every
+      included report; blanks say Not recorded. Source list includes church,
+      mission, district, pastor and period. Existing simple print remains.
+- [x] Retain cent-accurate sums, membership-snapshot disclosure, distinct-document
+      counting and duplicate pastor/month review warnings. Drafts and other years
+      or months are excluded from period totals. No saved form, rule or data
+      contract changes; no Flutter file writes.
+- [x] All 59 unit tests pass, including full shared field coverage, exact monthly/
+      yearly selection, district scoping, annual monthly breakdown and blank
+      written sections. Demo browser monthly/yearly PDF check passes, including
+      annual total across different months, draft exclusion, independence from
+      browser status filters, empty-month disablement, complete fields, mobile/
+      desktop fit and successful PDF downloads. Screenshot visually reviewed.
+- [x] After adding church to the source appendix, rerun TypeScript, all 59 unit
+      tests, production build and whitespace checks successfully. Existing Vite
+      warnings remain unrelated.
+- [ ] Live signed-in verification/publication if requested. Broader sync phases
+      remain in progress; this feature has not been committed or deployed.
+
+
+## Proposed church treasurer ledger — 2026-11-29
+
+Status: planned, not implemented. The user requested a plan for Sabbath entries,
+local church/district totals, basic debit/credit accounting and monthly/quarterly/
+yearly reporting. This is a new church-ledger feature; it does not restore the
+removed FAM interface or change historical FAM records.
+
+Confirmed user decisions:
+
+- Church treasurers should use the church ledger instead of Borang B.
+- New Sabbath/ledger collection totals belong to the church and its district;
+  they must not be included in mission financial totals.
+- Include receipts, expenses and cash/bank transfers in the first version.
+- District pastors may view totals and review/return submitted periods.
+
+### Reporting boundary
+
+Keep the new ledger outside financial_reports, fam_data and borang_b_reports.
+Existing mission calculations query financial_reports; new ledger transactions
+must never be inserted into that collection or merged into mission collection
+summaries. Retain mission/district/church references for authorization and church
+assignment, not as instructions to roll entries up into mission reporting.
+
+Build a separate district church-ledger summary from authorized church ledgers.
+It must be clearly labelled separately from current district financial reports.
+A new ledger entry contributes once to its church's collection total and once to
+its district church-ledger total, and zero to mission totals. Transfers, opening
+balances, reversals and remittances must not be treated as new collections.
+
+Existing historical financial reports stay intact. Do not silently remove their
+current contribution to mission totals, overwrite monthly reports with derived
+ledger sums, or automatically submit ledger totals to mission. Before release,
+agree whether manual monthly financial reporting remains for treasurers or is
+replaced by a separate remittance/submission workflow. Ledger-derived and manual
+figures must never be added together as though they were separate collections.
+
+### Proposed role access
+
+| Role | Proposed ledger access |
+| --- | --- |
+| Church Treasurer | Assigned church dashboard, Sabbath receipts, expenses, transfers, transaction history, monthly close/submission, period reports and exports |
+| District Pastor | Assigned district aggregate, church breakdowns, submitted church period reports, review notes, return/review actions; no editing of treasurer journal entries |
+| Mission Admin | Keep existing assignment/administration duties; no automatic addition of church-ledger totals or new detailed-ledger access |
+| Super Admin | Controlled configuration/support capability to be specified and tested; no automatic posting or mission-rollup shortcut |
+
+Remove treasurer Borang B navigation and route access, prevent new Borang B
+writes for this role in backend rules and align Flutter entry points before a
+coordinated release. Preserve historical Borang B documents; authorized pastoral/
+admin reporting retains access. Hide pastoral-only activity features from the
+new treasurer workspace as part of the role cleanup; retain personal calendar,
+tasks, resources, profile and settings.
+
+### Treasurer workflow and accounting
+
+1. Church Ledger dashboard: selected period, Sabbath collections, other receipts,
+   expenses, cash/bank balances, period status and recent activity.
+2. Record Sabbath Collection: church, collection/transaction date, tithe,
+   offering categories, payment destination (cash/bank), optional reference,
+   service/batch reference and notes. Show a duplicate-batch warning and support
+   multiple services explicitly rather than blocking every second entry on a day.
+3. Record Receipt, Expense or Transfer with date, account/fund/category, amount,
+   counter-account, reference, description and optional cloud-hosted receipt link.
+   No donor-by-donor records or physical file upload in the first version.
+4. Show a simple cashbook to treasurers and a balanced debit/credit journal behind
+   each posted transaction. Every journal must balance in integer currency minor
+   units. Cash-to-bank deposits are transfers, not extra receipts. Opening
+   balances are separate opening journals, not income.
+5. Keep fund/category tracking separate from cash/bank location. Agree a minimal
+   chart of accounts and how tithe, offerings, remittances and restricted funds
+   are classified before implementation; do not hardcode unknown allocation
+   percentages or assume every collected amount is freely spendable.
+6. Draft transactions may be edited/deleted. Posted transactions are immutable;
+   correct them through linked reversals/replacements with reasons and audit
+   history. Prevent stale updates, duplicate retries and posting into closed periods.
+
+Use business-date strings in the church's reporting timezone for period grouping,
+with separate server timestamps for audit events. Default to MYR/cent arithmetic
+and calendar quarters; make the reporting year-start policy explicit before
+implementation. Never combine different currencies into one unlabeled total.
+
+### Period review and reports
+
+Journal states: draft, posted, reversed. Period states: open, submitted, returned,
+reviewed/closed. Submit a reconciled monthly statement with a snapshot/revision
+and reviewer notes. A submitted period is locked. The district pastor can return
+it with a reason or mark it reviewed/closed; the pastor cannot edit its entries.
+A return permits the treasurer to post auditable corrections and resubmit. A
+closed-period reopening needs an explicit authorized action and audit trail.
+Closing/return/posting checks must be enforced on the server, not only in the UI.
+
+Provide monthly, quarterly, yearly and optionally custom-date reports containing:
+
+- Sabbath-by-Sabbath tithe/offering/category totals and included receipt batches.
+- Receipts, expenses, transfers/remittances and account/fund breakdowns.
+- Opening balance, period movements and closing cash/bank balances; quarterly/
+  yearly balances use period boundaries, never a sum of monthly closing balances.
+- Cashbook/journal details, debit/credit totals and review/audit status.
+- Church PDF print/preview, CSV/Excel and district church-breakdown reports.
+
+District reports show each church, period coverage, missing submissions, open/
+provisional periods, submitted/reviewed periods and separate confirmed totals.
+Draft transactions are excluded from posted totals. Mark unreviewed posted
+periods provisional. Do not add district-level transfers to church receipt totals
+or mix the new ledger's figures into existing mission dashboards.
+
+### Proposed data and technical approach
+
+Illustrative new paths, to finalize in the shared contract before coding:
+churches/{churchId}/ledger_entries/{entryId},
+churches/{churchId}/ledger_accounts/{accountId}, and
+churches/{churchId}/ledger_periods/{periodId}. Journal entries contain balanced lines and church/
+mission/district references; include currency, transactionDate, type, fund,
+references, posted/reversal links, revision, server timestamps and actor IDs.
+Period documents hold derived statements, state, review notes and source revision.
+
+Authorize from server-verified account roles and actual church/district assignment;
+never trust user-entered hierarchy IDs. Readers are limited to authorized church
+or district scope. Mission admins do not receive blanket ledger reads merely
+because missionId is stored. Existing Flutter/shared records remain unchanged.
+
+Use a server posting/review service to validate balanced journals, atomic updates,
+period locks, idempotency and immutable audit records. Store district/period
+summaries as server-derived data, not client-editable totals. Offline work may
+save drafts, but posting/review requires confirmed server state. Cloud receipt
+links require their own provider sharing permissions; no uploads are introduced.
+
+### Delivery phases and acceptance checks
+
+- [x] Capture the requested scope and the user's receipt/expense/transfer and
+      district review/return decisions. Record a plan without implementing it.
+- [ ] Phase 1: finalize account/fund/remittance mapping, opening balances, period
+      boundaries, historical/manual-report policy, permissions and data contract.
+- [ ] Phase 2: build server posting/audit/locking and the treasurer cashbook,
+      Sabbath receipts, expenses and transfers. Remove treasurer Borang B access
+      in both clients/rules while preserving history and pastoral access.
+- [ ] Phase 3: build church dashboards, balanced-journal views, opening/closing
+      balances and monthly/quarterly/yearly print/export reports.
+- [ ] Phase 4: add district pastor church-ledger summaries and period submit,
+      return, correction, resubmit, review/close workflows with coverage indicators.
+- [ ] Phase 5: align Flutter, run emulator/integration/cross-client checks, prepare
+      a reviewable release and deploy only with appropriate authorization.
+
+Required regression examples: Sabbath tithe RM100 + offering RM50 produces RM150
+church receipts, RM150 in the district church-ledger view and RM0 change to mission
+totals. Depositing that RM150 from cash to bank produces RM0 extra receipts. A
+separate example starting with RM150 cash, a permitted RM20 cash expense leaves
+RM130 cash without changing tithe/offerings received. Debits equal credits on every posted journal; reversed entries cancel
+correctly. Opening/closing balances reconcile across month, quarter and year.
+
+Also verify cross-church/district denial, inactive/forged-role denial, period locks,
+reviewer non-editability, returned-period corrections, retries/concurrency,
+multiple services in one Sabbath, date boundaries, missing church reports and
+unaffected existing financial/Borang B reports. No production migration, rule
+change, role change, ledger implementation or deployment is authorized by this
+planning request. Existing uncommitted Borang B summary work is preserved.
+
+
+## Church ledger web-first implementation/release — 2026-11-29
+
+User decisions superseding the initial plan: mission contribution comes only from
+submitted district-pastor Borang B; church ledger/manual financial reports never
+feed mission totals. Tithe is protected from ordinary expenses. Include receipts,
+expenses and transfers, plus district pastor review/return. The user explicitly
+requested deployment and then chose web-first deployment while parallel Flutter
+ledger work remains unpublished. This authorizes the focused web/backend release,
+not a Flutter release, production balance migration or guessed assignment repair.
+
+- [x] Implement server-authorized church ledger: receipt batches, offering/other
+      expenses, cash/bank transfers, opening balances, remittances, fund accounts,
+      categories and cloud receipt references. Integer cents, balanced journals,
+      no overdrafts/fund overspending, idempotent posting and immutable posted
+      entries with linked reversals. Opening journals precede normal transactions.
+- [x] Cloud transaction drafts support save/reopen/delete and revision checks;
+      posting removes its draft atomically. No physical uploads or donor records.
+      Unsaved navigation/unload guards and duplicate-date receipt warnings added.
+- [x] Monthly periods submit/lock, pastor review/close and reasoned return/reopen;
+      corrections and resubmission have audited revisions. Prevent earlier-period
+      changes while later submitted/reviewed statements would become stale.
+- [x] Church monthly/quarterly/yearly cashbook, journal, category/fund/opening/
+      closing reports with PDF/CSV/Excel, plus district church breakdowns, reviewed
+      versus provisional receipt totals and monthly coverage. Transfers and
+      opening adjustments are not extra income; year balances use boundaries.
+- [x] Mission Contributions is a separate verified submitted-Borang service/view.
+      Reject unverified authors/assignments, invalid money and duplicate submitted
+      pastor/month groups with review notices. No church ledger/manual financial
+      report contributes. Store server-only verification fingerprints so later
+      pastor transfers/deactivation do not retroactively remove previously verified
+      unchanged reports; edited fields require re-verification. Extend existing
+      account cleanup to ledger attribution/verification metadata while retaining
+      church records and verification when UID-containing report IDs are moved.
+- [x] Treasurer home/navigation is Church Ledger; remove pastoral/Borang access
+      and guard those routes. Existing financial reports are a read-only Historical
+      view; My Ministry labels its older reconciliation as historical, with the
+      new Borang-only contribution panel primary. Full Borang field statistics
+      remain available and are distinguished from verified mission contributions.
+- [x] Production read-only readiness inspection: 36 user profiles, 669 churches,
+      100 districts (query limit 1,000); three treasurer roles and nine pastor roles,
+      only one explicit treasurer and one explicit pastor directory link. Preserve
+      records. Use approved protected profile assignments when no directory owner
+      is recorded; reject conflicting directory owners. Admin church editor now
+      includes treasurer account ID. Do not invent or backfill ownership records.
+- [x] Prepare a focused policy file from actual deployed ruleset
+      ed93f709-f549-4c61-9957-d2c27dccceee, preserving unrelated deployed predicates.
+      Restrict treasurer Borang operations and old financial writes; protect
+      approved profile role/mission/district/church/approval fields from self-edit.
+      Pending first-time onboarding can choose non-admin roles. New ledger and
+      verification documents are server-only. Do not deploy the broader root rules
+      file over production. Keep a server-only release switch off until ready.
+- [x] Initial validation: 59 React unit tests, six backend unit tests, 70 root rules
+      tests, focused service/policy cases and four critical browser flows pass.
+      The initial combined fixture reused earlier integration-test ledger entries;
+      isolate that demo ledger before browser checks. No production data cleanup.
+- [x] Final checks pass: 59 React unit tests, six backend unit tests, 70 root
+      rules tests, six ledger integration cases, three account-cleanup integration
+      cases, three focused-policy cases, four critical browser flows and the Pages
+      artifact/browser preflight. Historical verification survives reassignment;
+      account cleanup preserves amounts and verification while de-attributing UID.
+- [ ] Backend deployment is blocked by the existing project's Spark billing plan.
+      Firebase CLI rejected enabling Cloud Build with HTTP 400 and explicitly
+      requires Blaze; functions were not deployed. Do not release the permission
+      patch, activate the switch or publish an app calling unavailable services.
+      User asked whether to enable Blaze or retain Spark and redesign; awaiting
+      the hosting decision. No billing upgrade was performed.
+- [ ] Once hosting is resolved: focused backend/rules deployment, activation,
+      Pages publication and live checks. Current production rules still match
+      ed93f709-f549-4c61-9957-d2c27dccceee; the existing website is unchanged.
+- [ ] Actual signed-in operational review, initial balances and administrator
+      assignment corrections where needed. Historical reports lacking verifiable
+      authorship are excluded with notices; no silent retrospective repair.
+- [ ] Future Flutter alignment: preserve its ongoing church_ledger_entries model,
+      mutable debit/credit CRUD and financial_reports sync work. It differs from
+      this reviewed server-journal contract; do not deploy or overwrite that work.
+      Coordinate a separate native schema/API decision before native publication.
+
+The original synchronization phases remain partially complete. Web-first scope
+is explicit; native feature parity, capacity/archiving beyond 5,000 posted entries
+per church, and broader legacy data/permission reconciliation remain future work.
+
+
+Deployment blocker evidence: `firebase deploy --config firebase.church-ledger.json
+--only functions:account-services:churchLedger,functions:account-services:missionContributions,
+functions:account-services:processAccountDeletion --project pastor-report-e4c52
+--non-interactive` stopped before deploying services because Cloud Build requires
+Blaze. The prepared web build remains unpublished. This is a Firebase billing
+restriction, not an automatic approval-review rejection. No production ledger,
+account, financial report, authority flag or opening balance was written.

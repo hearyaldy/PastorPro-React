@@ -518,3 +518,79 @@ changes do not change backend role grants or make documents readable that active
 rules deny. Account approval/missing/conflicting assignment repair remains
 separate authorized work. Remove the old product error's advice to set isAdmin
 or deploy all repository rules; neither is a remedy for this query mismatch.
+
+
+## Borang B total submitted print summary — 2026-11-29
+
+This is a read-only derived document from already authorized, filtered reports.
+It adds no stored fields and does not change the Flutter/React report contract.
+Only submitted records are included, each document ID once. All canonical numeric
+fields use BORANG_B_SECTIONS; text fields stay attributed to their individual
+forms. Legacy additional activities remain separate from canonical statistics.
+Money totals use per-form cent rounding, consistent with saved collection values.
+Beginning/end membership are explicitly snapshot sums, not unique members across
+months. Multiple submitted documents for the same pastor/month are retained and
+flagged for review rather than silently resolving historical duplicates. Existing
+report readers, permissions, individual PDFs and saved report content are unchanged.
+
+
+Monthly/yearly clarification: Full Borang B Summary now has its own explicit
+period/year/month/district selection and includes all authorized submitted forms
+in that selection. Report-list search/status and tracker compliance filters do
+not narrow this full-period report. All shared numeric fields (including zeros)
+and all three written fields are printed; blank written answers say Not recorded.
+Yearly output includes annual field totals and 12 monthly submission/collection
+rows. Source forms include readable church names where available. This supersedes
+the initial coupling to report-browser filters; all snapshot/duplicate disclosures
+and read-only storage/permission boundaries above remain in force.
+
+
+## Web-first church ledger contract v1 — 2026-11-29
+
+User-authorized policy: Mission contribution = verified submitted district-pastor
+Borang B only. It excludes ledger receipts, remittances and financial_reports.
+This supersedes previous mission financial-report rollups as official contribution
+totals; historical financial records remain intact/read-only in the new web UI.
+
+Callable churchLedger in asia-southeast1 exclusively reads/posts/reverses journals,
+saves drafts and transitions periods under churches/{churchId}/ledger_entries,
+ledger_drafts, ledger_periods, ledger_events and ledger_meta/control. Values are
+integer MYR cents, date is a YYYY-MM-DD church business date and audit times are
+server timestamps. Journals have kind, amount, asset, fund, category, receipt
+breakdown, balanced debit/credit lines, revision/sequence, actor and reversal links.
+Cash/bank assets and tithe/offerings/other fund controls are separate dimensions.
+Opening adjustments, transfers, expenses and remittances do not create collections.
+Tithe funds permit remittances/corrections, not ordinary expenses. Posted records
+cannot be directly edited/deleted; server validates running asset/fund balances.
+
+Period states are open/submitted/returned/reviewed. Submit stores a statement and
+locks posting; district pastor review closes it or returns/reopens with a reason.
+Revisions prevent stale review, later locked periods protect earlier balances and
+all transitions retain audit events. District summaries stay separate from mission.
+
+Callable missionContributions validates approved caller scope, submitted status,
+pastor author/assignment and source amounts. It excludes ambiguous duplicate
+pastor/month groups. Server-only borang_contribution_verifications stores a source
+fingerprint/verified-role/owner at successful verification. Unchanged verified
+historical records survive later reassignment; source edits require re-verification.
+Account cleanup anonymizes attribution and moves verification alongside renamed
+Borang IDs; this is not a balance migration or client-editable authority flag.
+
+The new ledger/verification paths deny direct client writes. Approved profile
+assignments/roles are administrator-controlled in focused live-rule patch. Active
+approved exact userRole and actual church/district/profile assignment govern APIs;
+recorded directory owners override conflicting profile claims. No legacy admin/
+display flags grant API authority. Missing directory links can use existing approved
+profile assignments, which the focused rules now protect. Mission admins do not
+receive detailed church-ledger access; active Admin/Super Admin have read-only
+support access. The server-only church_ledger_release/config switch requires
+enabled=true and schemaVersion=1 after the backend and policy are ready.
+
+Limits fail closed: 5,000 posted entries per church/full-history request and 100
+saved drafts; larger ledgers need a later archive/reporting implementation. Reports
+must never silently truncate. All receipt files remain externally cloud-hosted.
+
+Parallel Flutter church_ledger_entries uses timestamp dates, floating currency,
+mutable credit/debit records and financial_reports synchronization. The user chose
+to leave that native work unpublished and release the reviewed web ledger first.
+Do not treat those incompatible schemas as synchronized or migrate them implicitly.
