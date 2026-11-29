@@ -78,8 +78,18 @@ Completed local changes:
 
 The remaining broad items below include full Flutter registration/admin-service
 reconciliation, the rest of the protected collection audit, legacy mission alias
-backfill, deployment-index inventory, and compatible report validators. The
-React rules have not been deployed or copied over Flutter's modified rules.
+backfill, deployment-index inventory, and compatible report validators.
+
+**2026-11-29: superseded.** The user explicitly requested deployment of the
+full local `firestore.rules` despite being told this file was not verified as
+reconciled against Flutter's live baseline, and despite being unable (session
+tooling denied an out-of-band attempt to read the live ruleset for comparison
+first — see the deployment entry in the change log) to confirm the pre-deploy
+live content. The full local file was deployed as-is at the user's explicit,
+informed direction; it now *is* the live ruleset. Any unreconciled drift from
+Flutter's prior live rules is no longer purely hypothetical risk and should be
+checked for directly (e.g. compare this file against what Flutter's own repo
+currently expects) rather than assumed safe.
 
 - [x] Close privilege escalation through the alternate `role` field and test
       profile creation, role assignment, and profile updates.
@@ -93,7 +103,8 @@ React rules have not been deployed or copied over Flutter's modified rules.
 - [x] Run Firebase emulator tests for ownership, role escalation, inactive and
       pending users, and unauthorized cross-mission access.
 
-Do not deploy the current React rules to the shared backend as a compatibility fix.
+**2026-11-29: superseded by explicit user-directed deployment; see the note above
+and the change log.** This guidance no longer describes the live state.
 
 ## Phase 4 Align React data layer
 
@@ -201,6 +212,23 @@ with a concrete explanation. Mark Complete only when all completion requirements
 for that phase are verified. Reopen a completed phase if a regression is found.
 
 ## Change log
+
+- 2026-11-29: Deployed the full local `firestore.rules` (including the
+  user-role-update fix below, the church ledger reconciliation work, and all
+  other local-only rules content accumulated in this file) to production
+  project `pastor-report-e4c52` via `firebase deploy --only firestore:rules`.
+  This is the first deployment of this repo's root rules file. An attempt to
+  read the live ruleset first, to diff against it before deploying, was
+  blocked by this session's own tooling safety classifier as an
+  out-of-band/unsanctioned use of the Firebase CLI's cached credentials; no
+  workaround was attempted. The user was told explicitly that this file's
+  reconciliation against Flutter's live baseline had not been verified, and
+  explicitly chose to deploy anyway rather than check the console first.
+  Deploy completed successfully (compiler warnings only, about pre-existing
+  unused helper functions, no errors). Firestore indexes were not deployed
+  (`--only firestore:rules` only). This supersedes the "do not deploy" notes
+  earlier in Phase 3; verifying this ruleset against Flutter's actual current
+  expectations is now outstanding, not merely a precaution.
 
 - 2026-11-29: Fixed a `users/{userId}` rules bug where a super_admin (or any
   caller) could not update ANY field on a legacy user whose existing document
