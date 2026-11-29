@@ -47,10 +47,11 @@ service cloud.firestore {
     }
 
     function isActiveUser() {
+      let user = callerDoc();
       return isVerified() && userDocExists() &&
-        callerDoc().get('isActive', true) == true &&
-        callerDoc().get('isApproved', true) == true &&
-        callerDoc().get('approvalStatus', 'approved') == 'approved';
+        user.get('isActive', true) == true &&
+        user.get('isApproved', true) == true &&
+        user.get('approvalStatus', 'approved') == 'approved';
     }
 
     function isSuperAdmin() {
@@ -137,52 +138,62 @@ service cloud.firestore {
       return isAdmin() || isMissionAdminFor(userMission(data));
     }
 
-    function canUpdateUser(userId, oldData, newData) {
+    function canUpdateOwnProfile(oldData, newData) {
       let changed = newData.diff(oldData).affectedKeys();
-      let actorRole = callerDoc().get('userRole', 'user');
+      return changed.hasOnly(['displayName', 'photoURL', 'phone', 'onboardingCompleted', 'updatedAt']) || (
+        isActiveUser() && oldData.get('userRole', 'user') == 'user' && oldData.get('onboardingCompleted', false) == false &&
+        changed.hasOnly([
+          'displayName', 'photoURL', 'phone', 'unionId', 'unionName',
+          'missionId', 'mission', 'missionName', 'regionId', 'region', 'regionName',
+          'districtId', 'district', 'districtName', 'churchId', 'churchName',
+          'onboardingCompleted', 'updatedAt'
+        ])
+      );
+    }
+
+    function canUpdateUser(userId, oldData, newData) {
+      let actor = callerDoc();
+      let actorRole = actor.get('userRole', 'user');
+      let actorMission = actor.get('missionId', actor.get('mission', ''));
       let oldRole = oldData.get('userRole', 'user');
       let newRole = newData.get('userRole', 'user');
       let globalRoles = ['super_admin', 'superAdmin', 'superadmin', 'admin', 'union_maum', 'unionMAUM', 'unionmaum'];
       let missionRoles = ['mission_admin', 'missionAdmin', 'missionPresident'];
-      return (
-        request.auth.uid == userId && (
-          changed.hasOnly(['displayName', 'photoURL', 'phone', 'onboardingCompleted', 'updatedAt']) || (
-            isActiveUser() && oldRole == 'user' && oldData.get('onboardingCompleted', false) == false &&
-            changed.hasOnly([
-              'displayName', 'photoURL', 'phone', 'unionId', 'unionName',
-              'missionId', 'mission', 'missionName', 'regionId', 'region', 'regionName',
-              'districtId', 'district', 'districtName', 'churchId', 'churchName',
-              'onboardingCompleted', 'updatedAt'
-            ])
-          )
-        )
-      ) || (
-        isActiveUser() && (
+      return (request.auth.uid == userId && canUpdateOwnProfile(oldData, newData)) || (
+        isVerified() && userDocExists() &&
+        actor.get('isActive', true) == true &&
+        actor.get('isApproved', true) == true &&
+        actor.get('approvalStatus', 'approved') == 'approved' && (
           actorRole in ['super_admin', 'superAdmin', 'superadmin'] ||
           (actorRole == 'admin' && !(oldRole in globalRoles) && !(newRole in globalRoles)) ||
           (actorRole in missionRoles &&
            !(oldRole in globalRoles) && !(newRole in globalRoles) &&
            !(oldRole in missionRoles) && !(newRole in missionRoles) &&
-           callerMissionId() != '' &&
-           userMission(oldData) == callerMissionId() && userMission(newData) == callerMissionId())
+           actorMission != '' &&
+           userMission(oldData) == actorMission && userMission(newData) == actorMission)
         )
       );
     }
 
+    // Read optional fields once: fully populated profiles otherwise exhaust
+    // Firestore's expression budget during an authorized role update.
     function validOptStr(data, key, maxLen) {
-      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+      let value = data.get(key, '');
+      return value is string && value.size() <= maxLen;
     }
 
     function nullableOptStr(data, key, maxLen) {
-      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
+      let value = data.get(key, null);
+      return value == null || (value is string && value.size() <= maxLen);
     }
 
     function validOptBool(data, key) {
-      return !(key in data) || (data[key] is bool);
+      return data.get(key, false) is bool;
     }
 
     function validOptInt(data, key, minVal, maxVal) {
-      return !(key in data) || (data[key] is int && data[key] >= minVal && data[key] <= maxVal);
+      let value = data.get(key, minVal);
+      return value is int && value >= minVal && value <= maxVal;
     }
 
     // -------------------------------------------------------------------------
@@ -933,6 +944,14 @@ service cloud.firestore {
       allow get: if isValidId(docId) && isSignedIn();
     }
 
+    function isValidUserUpdate(userId, oldData, newData) {
+      return canUpdateUser(userId, oldData, newData) &&
+        isValidUser(newData) &&
+        newData.get('uid', userId) == oldData.get('uid', userId) &&
+        newData.get('createdAt', null) == oldData.get('createdAt', null) &&
+        newData.updatedAt == request.time;
+    }
+
     // Users (PII Isolation + Strict Anti-Self-Elevation)
     match /users/{userId} {
       allow read: if isUnionReaderFor(resource.data.get('missionId', resource.data.get('mission', '')));
@@ -959,11 +978,7 @@ service cloud.firestore {
         );
       allow update: if isValidId(userId) && isVerified() &&
         !hasRole(callerDoc(), ['union_maum', 'unionMAUM', 'unionmaum']) &&
-        canUpdateUser(userId, existing(), incoming()) &&
-        isValidUser(incoming()) &&
-        incoming().get('uid', userId) == existing().get('uid', userId) &&
-        incoming().get('createdAt', null) == existing().get('createdAt', null) &&
-        incoming().updatedAt == request.time;
+        isValidUserUpdate(userId, resource.data, request.resource.data);
       allow delete: if isValidId(userId) && isSuperAdmin() && request.auth.uid != userId;
     }
 
@@ -1035,6 +1050,15 @@ service cloud.firestore {
 
     // Districts
     match /districts/{districtId} {
+      // Role changes also reconcile the district owner. Flutter districts have
+      // id/pastorId and may omit isActive/updatedAt; preserve those records and
+      // validate only this narrowly scoped assignment update.
+      allow update: if isValidId(districtId) && isMissionAdminFor(existing().missionId) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['pastorId', 'districtPastorId', 'districtPastorName', 'updatedAt']) &&
+        nullableOptStr(incoming(), 'pastorId', 128) &&
+        validOptStr(incoming(), 'districtPastorId', 128) &&
+        validOptStr(incoming(), 'districtPastorName', 120) &&
+        incoming().updatedAt == request.time;
       allow read: if isUnionReaderFor(resource.data.get('missionId', resource.data.get('mission', '')));
       allow get: if isValidId(districtId) && isSignedIn() && (!isUnionObserver() || isUnionReaderFor(existing().get('missionId', '')));
       allow list: if isSignedIn() && (!isUnionObserver() || isUnionReaderFor(existing().get('missionId', '')));

@@ -149,8 +149,8 @@ export function AdminStaffUsersPage() {
         districts.forEach((d) => {
           const holdsNow = d.districtPastorId === target.uid;
           const shouldHold = d.id === shouldHoldDistrictId;
-          if (holdsNow && !shouldHold) batch.update(doc(db, 'districts', d.id), { districtPastorId: '', districtPastorName: '', updatedAt: serverTimestamp() });
-          else if (!holdsNow && shouldHold) batch.update(doc(db, 'districts', d.id), { districtPastorId: target.uid, districtPastorName: nextDisplayName, updatedAt: serverTimestamp() });
+          if (holdsNow && !shouldHold) batch.update(doc(db, 'districts', d.id), { pastorId: null, districtPastorId: '', districtPastorName: '', updatedAt: serverTimestamp() });
+          else if (!holdsNow && shouldHold) batch.update(doc(db, 'districts', d.id), { pastorId: target.uid, districtPastorId: target.uid, districtPastorName: nextDisplayName, updatedAt: serverTimestamp() });
         });
       }
       await batch.commit();

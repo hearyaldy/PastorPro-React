@@ -213,6 +213,81 @@ for that phase are verified. Reopen a completed phase if a regression is found.
 
 ## Change log
 
+- 2026-11-29: Prepared the verified role-change fixes, regression tests and
+  tracker updates for source commit at the user's request. Rebuilt the Pages
+  artifact and passed `npm run test:pages` (1/1 browser artifact test).
+  Ran the Pages publisher; `gh-pages` already matches the current tested build,
+  so no redundant publication commit was created. Prior verification remains
+  90/90 root rules tests and TypeScript checks; no application/rules code changed
+  since those checks. Production user roles and data remain untouched.
+
+- 2026-11-29: Reopened investigation after the user reported the same permission
+  message following the district-assignment release. Added an exact React
+  `writeUserUpdates` fixture with a fully populated legacy user and atomic
+  assignment/cleanup of two Flutter districts. This reproduces a genuine
+  Firestore 1,000-expression evaluation-limit denial with `serverTimestamp()`;
+  the smaller earlier fixtures missed it. This is distinct from the earlier
+  Date-versus-serverTimestamp test-authoring mistake documented below. Reduced
+  repeated optional-field lookups with equivalent defaults and cached the caller
+  profile/mission in authorization checks. No role, approval, mission-boundary,
+  schema allowlist or timestamp restriction was removed. User updates now pass
+  old/new data once, reuse actor data for the same verified/existing/active/approved
+  checks, and evaluate self-edit diffs only on the self-edit path. Added negative tests
+  retaining null/type/length/range rejection and populated-profile coverage for
+  superadmin and mission-admin actors. Final verification: 90/90 root rules
+  tests, TypeScript and `git diff --check` pass. Following the user's existing
+  explicit approval for this role-change fix, deployed the follow-up rules to
+  `pastor-report-e4c52`; release `cloud.firestore` now points to ruleset
+  `022728ce-f2a2-4d76-9556-b1d859cc3a46` (2026-11-29T11:46:29Z).
+  No further web publication was needed; no production user roles/data were
+  changed. Exact affected production user records have not been inspected;
+  signed-in operational retry remains outstanding and Phase 3 stays In progress.
+
+- 2026-11-29: Following the user's explicit “yes” to deployment of the rules
+  fix and updated web app, deployed root `firestore.rules` successfully with
+  `firebase deploy --only firestore:rules --project pastor-report-e4c52
+  --non-interactive`. Production release `cloud.firestore` now points to
+  ruleset `20ce9bcb-d9f2-4b46-bdf9-976b30af4bb5` (release update
+  2026-11-29T11:36:45Z). Published the already browser-tested Pages artifact
+  using `scripts/publish-pages.mjs`, commit `cdd71f5` on `gh-pages`.
+  Live `https://hearyaldy.github.io/PastorPro-React/app/` now serves
+  `index-B6vPbz55.js`; downloaded JavaScript matches the tested local artifact
+  byte for byte. This resolves the deployment-approval blocker in the previous
+  entry. No indexes, Flutter release, migration or production user-role writes.
+  The actual signed-in role change still needs the superadmin to retry; do not
+  mark broader authorization/synchronization phases complete based on release
+  verification alone.
+
+- 2026-11-29: Prepared the superadmin district-role fix for release after the
+  user's “continue”. `npm run test:pages` passes its browser artifact check
+  after granting the local test server permission to bind localhost; the Pages
+  build is ready in `dist-pages`. Automatic approval review rejected the
+  attempted `firebase deploy --only firestore:rules --project
+  pastor-report-e4c52 --non-interactive` before execution because explicit
+  production deployment authorization is required and “continue” was not
+  accepted as sufficient under AGENTS.md. No workaround or deployment was
+  attempted afterward. Production rules and web publication remain pending
+  explicit user approval; no production records were changed.
+
+- 2026-11-29: Reproduced an additional superadmin Church Treasurer → District
+  Pastor permission failure with a Flutter-format district fixture. The React
+  operation batches the user role update with district ownership reconciliation;
+  the root rules' full district validator rejected Flutter's `id`/`pastorId`
+  fields and missing `isActive`/`updatedAt`, denying the entire batch. Added a
+  narrow district assignment update branch limited to `pastorId`,
+  `districtPastorId`, `districtPastorName` and server `updatedAt`, retaining
+  active-account/mission-admin authorization and preserving all other fields.
+  React now writes/clears both pastor aliases so Flutter and React's reader see
+  the reassignment. Files: `firestore.rules`, `src/pages/AdminStaffUsersPage.tsx`,
+  `tests/userRoleUpdate.rules.test.ts`. Verification: new atomic-batch test fails
+  before the fix; all 87 root rules tests pass afterward, including unauthorized
+  pastor/cross-mission rejection, unrelated-field/type rejection and permitted
+  same-mission assignment cleanup. TypeScript and production build pass (bundle
+  size warning only); `git diff --check` passes. No live document inspection,
+  production role write, Flutter edit or deployment. This confirms a local
+  failure path matching the report; actual affected records/live verification
+  and release remain outstanding. Phase 3 stays In progress.
+
 - 2026-11-29: Deployed the full local `firestore.rules` (including the
   user-role-update fix below, the church ledger reconciliation work, and all
   other local-only rules content accumulated in this file) to production
