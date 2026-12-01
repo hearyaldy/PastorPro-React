@@ -1,5 +1,5 @@
 import { useHierarchyLabels } from '../hooks/useHierarchyLabels';
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   addDoc,
   collection,
@@ -19,8 +19,24 @@ import { useToast } from '../components/Toast';
 export function AdminHierarchyPage() {
   const labels = useHierarchyLabels();
   const { profile, capabilities } = useAuth();
-  const { missions, regions, districts, churches, logAdminActivity } = useMission();
+  const { missions: allMissions, regions: allRegions, districts: allDistricts, churches, logAdminActivity } = useMission();
   const { notify } = useToast();
+
+  // A mission admin manages only their own mission's hierarchy; this page is
+  // currently unreachable (hidden from nav) but kept scoped for consistency
+  // with AdminManagementPage's Missions/Regions/Districts tabs.
+  const missions = useMemo(
+    () => (capabilities.canManageMissions ? allMissions : allMissions.filter((m) => m.id === profile?.missionId)),
+    [allMissions, capabilities.canManageMissions, profile?.missionId],
+  );
+  const regions = useMemo(
+    () => (capabilities.canManageMissions ? allRegions : allRegions.filter((r) => r.missionId === profile?.missionId)),
+    [allRegions, capabilities.canManageMissions, profile?.missionId],
+  );
+  const districts = useMemo(
+    () => (capabilities.canManageMissions ? allDistricts : allDistricts.filter((d) => d.missionId === profile?.missionId)),
+    [allDistricts, capabilities.canManageMissions, profile?.missionId],
+  );
 
   const [tab, setTab] = useState<'missions' | 'regions' | 'districts' | 'churches'>('churches');
   const [seeding, setSeeding] = useState(false);

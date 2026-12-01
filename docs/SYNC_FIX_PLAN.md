@@ -213,6 +213,113 @@ for that phase are verified. Reopen a completed phase if a regression is found.
 
 ## Change log
 
+- 2026-12-01: Completed the planned My Ministry "Reports" tab cleanup
+  (flagged, not yet acted on, in the Financial Report change-log entry
+  below). `MissionReportingDashboard.tsx` no longer embeds
+  `MissionContributionsPanel` directly, and `MissionReportSummary`'s
+  "reports" mode no longer has its own separate Treasurer-vs-Borang-B
+  comparison table, district reconciliation section, or ministry-statistics
+  grid sourced from the looser (unfiltered, unverified) Borang B read — all
+  of that duplicated or contradicted what the new Financial Report page now
+  does properly. Kept: the Treasurer YTD summary, the church reporting
+  coverage section, the "Add/View/Edit Church Financial Report" editor (its
+  only other call site, `FinancialReportsPage.tsx`, is retired/unwired, so
+  removing this too would have cut the only live way to reach it), the "My
+  Borang B" shortcut, and a minimal Preview/Print Reporting button — kept
+  specifically because Union MAUM's documented capability is "view data...
+  and print report summaries," and removing the only print button in this
+  view would have cut that promised capability; the print content itself
+  was trimmed to match what's still shown (Treasurer YTD + coverage only,
+  not the retired comparison/ministry-stats sections). Added an "Open
+  Financial Report for {period}" button (reusing the existing `onFinance`
+  callback) as the replacement path to the consolidated page.
+  `MissionContributionsPanel.tsx`'s action-button row was also missing
+  `flex-wrap`, causing real mobile overflow at 320/390px — caught by
+  actually running the affected browser tests, not just TypeScript.
+  Updated `tests/browser/mission.test.ts` and
+  `tests/workspaceMobile.browser.ts` (nav-label/button/dialog renames,
+  removed assertions for retired UI, replaced route-list entries with
+  "Financial Report"). Verification: ran both affected browser test files
+  for real (not just compiled) — `tests/browser/mission.test.ts` 2/2,
+  and in `workspaceMobile.browser.ts` the "mobile workspace buttons fit...",
+  "mobile dialogs...", "combined ministry preserves period... Financial
+  Report", and "combined ministry keeps Union MAUM read-only..." tests all
+  pass. Four other, unrelated tests in that same file (license/staff panel,
+  Borang B summary PDF, two church-ledger/treasurer tests) failed on
+  timeouts; verified via a `git worktree` checkout of the pre-session commit
+  that these fail identically on that clean baseline — pre-existing/
+  environmental (a stray port conflict from repeated local `test:mobile`
+  runs in this session), not a regression from this change. TypeScript, 68
+  unit tests, 108 root rules tests, 12 church-ledger tests, and production
+  build all pass.
+
+- 2026-12-01: Fixed a mission-admin cross-mission read exposure in Admin
+  Management's Missions/Regions/Districts tabs, reported by the user. Those
+  tabs rendered the full, org-wide `missions`/`regions`/`districts` arrays
+  from `useMission()` unfiltered (only the edit/delete controls were gated
+  behind `capabilities.canManageMissions`, not the list/table itself or the
+  filter-dropdown options), so a mission admin could see every other
+  mission's regions, districts and district pastor names — a read/UI
+  exposure, not a backend hole (the Firestore write rules were already
+  correctly mission-scoped). Added `scopedMissions`/`scopedRegions`/
+  `scopedDistricts` in `AdminManagementPage.tsx`, matching the scoping
+  pattern already used correctly elsewhere in the same file (the invite
+  form) and in `AdminChurchPanel.tsx` (confirmed already correct, not
+  touched). The Unions tab has the same unconditional-list pattern but was
+  left as-is (lower sensitivity, not what the user flagged); noted for a
+  possible follow-up. Verification: TypeScript, 68 unit tests, production
+  build pass. No rules or backend changes; this was a client-side-only fix.
+
+- 2026-12-01: Found and fixed four more instances of the same mission-admin
+  cross-mission read exposure, after the user reported it recurring
+  specifically in "All Borang B":
+  - `AllBorangBPage.tsx`: the Submission Tracker (compliance rate, missing-
+    district counts) and all three filter dropdowns (Summary district,
+    Reports district filter, Tracker region) iterated the full org-wide
+    `districts`/`regions` from `useMission()`. This was the most significant
+    of the four — the tracker's compliance percentage itself, not just a
+    dropdown, was computed across every district in the org. Fixed by
+    shadowing `districts`/`regions` with mission/union-scoped versions right
+    after the `useMission()` destructure, so every existing usage in the file
+    is scoped without touching each call site.
+  - `AdminHierarchyPage.tsx` ("Quick Hierarchy"): identical unscoped pattern,
+    but this page's nav entry is `visible: false` — unreachable through any
+    current UI path. Fixed anyway for defense-in-depth/consistency, not
+    because it was an active exposure.
+  - `AdminStaffUsersPage.tsx`'s per-user "Mission" reassignment dropdown and
+    `LocationRequestReview.tsx`'s "Assign mission" dropdown (for claiming an
+    unclaimed location request): both listed every mission org-wide. Lower
+    severity than the others — the backend already rejects a mission admin's
+    actual cross-mission write — but still scoped now so the UI doesn't offer
+    choices that would just fail.
+  All four fixed with the same pattern: scope to the viewer's own mission
+  unless they have `capabilities.canManageMissions` (or, for Union MAUM,
+  their own union). Verification: TypeScript, 68 unit tests, production
+  build pass each time. No rules or backend changes.
+
+- 2026-12-01: Combined "Historical Financial Reports" and "Mission
+  Contributions" into one "Financial Report" page per the user's explicit
+  design: Borang-B-only (no Church Treasurer/`financial_reports`
+  reconciliation), enriched with every Borang B ministry statistic (not just
+  tithe/offerings), YTD alongside the selected month, reporting coverage, and
+  a Stewardship (Penatalayanan) cross-check as the one reconciliation kept,
+  since it is submitted independently of both the treasurer and Borang B.
+  Modeled on a comparison the user asked for against Flutter's My Mission
+  screen, but deliberately keeping React's stricter Borang B integrity policy
+  (submitted-only, duplicate-pastor/month exclusion, rules-validated
+  verification cache) rather than adopting Flutter's looser one. Full
+  contract, extended `sparkContributions` shape, and verification results are
+  in `SYNC_DATA_CONTRACT.md`'s "Financial Report page" entry. Route
+  `historical-financial-reports` and `FinancialReportsPage.tsx`'s nav entry
+  are retired (file preserved on disk, unwired, per this project's existing
+  bench convention); route `financial-reports` now serves the expanded page
+  under the title "Financial Report." Flagged, not yet acted on: My
+  Ministry's "Reports" tab still has its own separate, looser Treasurer-vs-
+  Borang-B reconciliation and an embedded old-pattern contributions panel,
+  which is legacy/duplicate relative to this new page — planned as a
+  follow-up cleanup, out of scope for this change. No backend rules changes
+  were needed. Not yet deployed to GitHub Pages or committed.
+
 - 2026-12-01: Implemented the user's requested "add user by email and assign
   mission" admin feature as a pre-assignment invite, per the user's explicit
   choice among three presented designs (immediate real account would have

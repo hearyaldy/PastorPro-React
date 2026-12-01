@@ -42,7 +42,14 @@ const initials = (name: string) =>
 export function AdminStaffUsersPage() {
   const labels = useHierarchyLabels();
   const { profile, capabilities } = useAuth();
-  const { missions, regions, districts, churches, staff, logAdminActivity } = useMission();
+  const { missions: allMissions, regions, districts, churches, staff, logAdminActivity } = useMission();
+  // A mission admin can only reassign users within their own mission anyway
+  // (the backend rejects a cross-mission move); keep the dropdown itself
+  // scoped so it doesn't list missions the write would just fail against.
+  const missions = useMemo(
+    () => (capabilities.canManageMissions ? allMissions : allMissions.filter((m) => m.id === profile?.missionId)),
+    [allMissions, capabilities.canManageMissions, profile?.missionId],
+  );
   const { notify } = useToast();
 
   const [tab, setTab] = useState<'users' | 'staff' | 'requests' | 'audit'>('users');

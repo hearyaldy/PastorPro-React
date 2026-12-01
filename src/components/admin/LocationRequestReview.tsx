@@ -6,7 +6,10 @@ import { db } from '../../lib/firebase';
 import { resolveLocationRequest } from '../../lib/locationRequests';
 import type { LocationRequest } from '../../types';
 export function LocationRequestReview({ request, onClose }: { request: LocationRequest; onClose: () => void }) {
-  const { profile } = useAuth(); const { missions, regions, districts } = useMission();
+  const { profile, capabilities } = useAuth(); const { missions: allMissions, regions, districts } = useMission();
+  // A mission admin claims an unclaimed request into their own mission only;
+  // the mission picker itself must not list other missions.
+  const missions = capabilities.canManageMissions ? allMissions : allMissions.filter(m => m.id === profile?.missionId);
   const [missionId, setMission] = useState(request.missionId || ''), [regionId, setRegion] = useState(request.regionId || ''), [districtId, setDistrict] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('');
   const resolve = async (decision: 'approved' | 'rejected') => {
     if (!profile || busy) return; setBusy(true); setError('');

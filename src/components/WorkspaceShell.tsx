@@ -39,7 +39,6 @@ export type NavRouteId =
   | 'all-borang-b'
   | 'financial-reports'
   | 'church-ledger'
-  | 'historical-financial-reports'
   | 'quarterly-departments'
   | 'calendar'
   | 'appointments-todos'
@@ -120,7 +119,6 @@ export function WorkspaceShell({
       label: 'Reporting & Ledgers',
       items: [
         { id: 'church-ledger', label: 'Church Ledger', icon: FileSpreadsheet, visible: !!profile?.isActive && ['church_treasurer', 'district_pastor', 'admin', 'super_admin'].includes(profile.userRole) },
-        { id: 'historical-financial-reports', label: 'Historical Financial Reports', icon: FileText, visible: capabilities.canSubmitFinancialReports || capabilities.canAccessAllFinancialReports },
         { id: 'borang-b', label: 'Borang B Monthly', icon: BookOpen, visible: profile?.userRole !== 'union_maum' && profile?.userRole !== 'church_treasurer' },
         {
           id: 'all-borang-b',
@@ -130,7 +128,7 @@ export function WorkspaceShell({
         },
         {
           id: 'financial-reports',
-          label: 'Mission Contributions',
+          label: 'Financial Report',
           icon: FileSpreadsheet,
           visible:
             profile?.userRole !== 'church_treasurer' && (capabilities.canSubmitFinancialReports || capabilities.canAccessAllFinancialReports),

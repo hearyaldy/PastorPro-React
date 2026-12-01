@@ -1,6 +1,8 @@
 import { collection, doc, getDocFromServer, getDocsFromServer, limit, orderBy, query, runTransaction, serverTimestamp, setDoc, where, type Firestore } from 'firebase/firestore';
 import { readUserProfile } from './userProfiles';
-import { readBorangB, reportRevision } from './borangB';
+import { readBorangB, reportRevision, BORANG_B_SECTIONS } from './borangB';
+import { readQuarterlyReport } from './reportViews';
+import { departmentAnswers } from './departmentReports';
 import type { LedgerData } from './churchLedger';
 type Map5 = { cash:number; bank:number; tithe:number; offerings:number; other:number };
 const zero = (): Map5 => ({cash:0,bank:0,tithe:0,offerings:0,other:0});
@@ -90,20 +92,75 @@ export async function sparkLedgerCall(db:Firestore,uid:string,input:Record<strin
  });return {saved:true};
 }
 function source(raw:Record<string,unknown>){return {userId:raw.userId,missionId:raw.missionId,districtId:raw.districtId,month:raw.month,year:raw.year??null,tithe:raw.tithe??0,offerings:raw.offerings??0,status:raw.status};}
+
+// Every Borang B statistic (financial and ministry) summed the same way: money
+// fields in cents for precision, counts as plain integers. Both are already
+// defined once in BORANG_B_SECTIONS, so there is nothing department-specific
+// to hand-maintain here.
+const MONEY_KEYS=['tithe','offerings'] as const;
+const STAT_KEYS=BORANG_B_SECTIONS.flatMap(section=>section.fields.map(([fieldKey])=>fieldKey)).filter(fieldKey=>!(MONEY_KEYS as readonly string[]).includes(fieldKey));
+const ALL_STAT_KEYS=[...MONEY_KEYS,...STAT_KEYS];
+function emptyStats(){const result:Record<string,number>={};for(const k of ALL_STAT_KEYS)result[k]=0;return result;}
+function addStats(target:Record<string,number>,report:Record<string,unknown>){
+ for(const k of MONEY_KEYS)target[k]+=Math.round((Number(report[k])||0)*100);
+ for(const k of STAT_KEYS)target[k]+=Math.max(0,Math.round(Number(report[k])||0));
+}
+
+// Stewardship (Penatalayanan) is the one cross-check the user wants: it is
+// submitted per church, per quarter, independently of both the treasurer and
+// Borang B, with a 3-month repeating group of titheAmount/offeringAmount.
+// Summed per district (by the report's own denormalized districtId) for the
+// single requested month, never for a full year/YTD call.
+async function sparkStewardshipCheck(db:Firestore,missionId:string,districtId:string|undefined,year:number,month:number) {
+ const quarter=(Math.floor((month-1)/3)+1) as 1|2|3|4,slot=(month-1)%3;
+ const raw=await getDocsFromServer(query(collection(db,'quarterly_department_reports'),where('missionId','==',missionId),...(districtId?[where('districtId','==',districtId)]:[]),limit(5001)));
+ if(raw.size>5000)return {byDistrict:{} as Record<string,{tithe:number;offerings:number;reportCount:number}>,issues:[{id:'',reason:'Reporting capacity reached for stewardship records.'}]};
+ const byDistrict=new Map<string,{tithe:number;offerings:number;reportCount:number}>(),issues:{id:string;reason:string}[]=[];
+ for(const item of raw.docs){
+  const report=readQuarterlyReport(item.id,item.data());
+  if(report.department!=='penatalayanan'||report.status!=='submitted'||report.year!==year||report.quarter!==quarter)continue;
+  const months=departmentAnswers(report).months;
+  const entry=Array.isArray(months)?months[slot] as Record<string,unknown>|undefined:undefined;
+  if(!entry){issues.push({id:item.id,reason:'Stewardship report has no entry for this month.'});continue;}
+  const d=String(report.districtId||''),bucket=byDistrict.get(d)||{tithe:0,offerings:0,reportCount:0};
+  bucket.tithe+=Math.round((Number(entry.titheAmount)||0)*100);bucket.offerings+=Math.round((Number(entry.offeringAmount)||0)*100);bucket.reportCount++;
+  byDistrict.set(d,bucket);
+ }
+ return {byDistrict:Object.fromEntries(byDistrict),issues};
+}
+
 export async function sparkContributions(db:Firestore,uid:string,input:Record<string,unknown>) {
- const who=await actor(db,uid),missionId=key(input.missionId),year=Number(input.year),month=input.month===undefined?undefined:Number(input.month),pastor=who.profile.userRole==='district_pastor';
- if(!Number.isInteger(year)||year<2000||year>2100||month!==undefined&&(!Number.isInteger(month)||month<1||month>12))failure('Choose a valid reporting year/month.');
+ const who=await actor(db,uid),missionId=key(input.missionId),year=Number(input.year);
+ const month=input.month===undefined?undefined:Number(input.month),uptoMonth=input.uptoMonth===undefined?undefined:Number(input.uptoMonth);
+ const pastor=who.profile.userRole==='district_pastor';
+ if(!Number.isInteger(year)||year<2000||year>2100
+   ||month!==undefined&&(!Number.isInteger(month)||month<1||month>12)
+   ||uptoMonth!==undefined&&(!Number.isInteger(uptoMonth)||uptoMonth<1||uptoMonth>12))failure('Choose a valid reporting year/month.');
  if(!['admin','super_admin','mission_admin','ministerial_secretary','officer','director','union_maum','district_pastor'].includes(who.profile.userRole))failure('Mission reporting access required.');
  const districtId=pastor?who.profile.districtId:input.districtId?key(input.districtId):undefined;if(pastor&&(!districtId||input.districtId&&input.districtId!==districtId))failure('A matching district assignment is required.');
  const rawReports=await getDocsFromServer(query(collection(db,'borang_b_reports'),where('missionId','==',missionId),...(districtId?[where('districtId','==',districtId)]:[]),limit(5001)));
  if(rawReports.size>5000)failure('Reporting capacity reached. Archive older data before generating a full total.');
  const cache=await getDocsFromServer(query(collection(db,'borang_contribution_verifications'),where('missionId','==',missionId),...(districtId?[where('districtId','==',districtId)]:[]),limit(5001)));
  if(cache.size>5000)failure('Verification archive required.');const cached=new Map(cache.docs.map(d=>[d.id,d.data()])),groups=new Map<string,Record<string,unknown>|null>(),issues:{id:string;reason:string}[]=[];
- for(const item of rawReports.docs){const raw=item.data(),report=readBorangB(item.id,raw);if(!report){if(raw.status==='submitted')issues.push({id:item.id,reason:'Invalid reporting period; excluded from totals.'});continue;}if(report.status!=='submitted'||report.year!==year||month!==undefined&&report.month!==month)continue;
+ for(const item of rawReports.docs){const raw=item.data(),report=readBorangB(item.id,raw);if(!report){if(raw.status==='submitted')issues.push({id:item.id,reason:'Invalid reporting period; excluded from totals.'});continue;}
+  if(report.status!=='submitted'||report.year!==year)continue;
+  if(month!==undefined?report.month!==month:uptoMonth!==undefined?report.month>uptoMonth:false)continue;
   const expected=source(raw),verification=cached.get(item.id);
   if(!(verification?.schemaVersion===2&&verification.verifiedRole==='districtPastor'&&reportRevision(verification.source)===reportRevision(expected))){try{await setDoc(doc(db,'borang_contribution_verifications',item.id),{schemaVersion:2,source:expected,missionId,districtId:report.districtId,verifiedRole:'districtPastor',verifiedAt:serverTimestamp(),verifiedBy:uid});}catch{issues.push({id:item.id,reason:'District pastor author/assignment could not be verified.'});continue;}}
-  const group=`${report.userId}:${report.year}:${report.month}`;if(groups.has(group)){groups.set(group,null);issues.push({id:item.id,reason:'Multiple submitted forms for one pastor/month; excluded pending review.'});}else groups.set(group,{id:item.id,districtId:report.districtId,pastor:report.pastorName,year:report.year,month:report.month,tithe:Math.round(report.tithe*100),offerings:Math.round(report.offerings*100)});
+  const group=`${report.userId}:${report.year}:${report.month}`;
+  if(groups.has(group)){groups.set(group,null);issues.push({id:item.id,reason:'Multiple submitted forms for one pastor/month; excluded pending review.'});}
+  else {const row=emptyStats();addStats(row,report as unknown as Record<string,unknown>);groups.set(group,{id:item.id,districtId:report.districtId,pastor:report.pastorName,year:report.year,month:report.month,...row});}
  }
  const reports=[...groups.values()].filter((r):r is Record<string,unknown>=>r!==null);
- return {source:'Submitted district pastor Borang B only',reports,issues,tithe:reports.reduce((sum,r)=>sum+Number(r.tithe),0),offerings:reports.reduce((sum,r)=>sum+Number(r.offerings),0)};
+ const totals=emptyStats(),byDistrict=new Map<string,Record<string,number>>();
+ for(const r of reports){
+  for(const k of ALL_STAT_KEYS)totals[k]+=Number(r[k])||0;
+  const d=String(r.districtId||''),bucket=byDistrict.get(d)||{...emptyStats(),reportCount:0};
+  for(const k of ALL_STAT_KEYS)bucket[k]+=Number(r[k])||0;
+  bucket.reportCount=(bucket.reportCount||0)+1;
+  byDistrict.set(d,bucket);
+ }
+ return {source:'Submitted district pastor Borang B only',reports,issues,tithe:totals.tithe,offerings:totals.offerings,...totals,
+  byDistrict:Object.fromEntries(byDistrict),
+  stewardship:month!==undefined?await sparkStewardshipCheck(db,missionId,districtId,year,month):undefined};
 }

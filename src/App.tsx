@@ -23,7 +23,6 @@ import { BorangBPage } from './pages/BorangBPage';
 import { CalendarEventsPage } from './pages/CalendarEventsPage';
 import { DashboardOverview } from './pages/DashboardOverview';
 import { DepartmentsPage } from './pages/DepartmentsPage';
-import { FinancialReportsPage } from './pages/FinancialReportsPage';
 import { MyMinistryPage } from './pages/MyMinistryPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { QuarterlyDepartmentsPage } from './pages/QuarterlyDepartmentsPage';
@@ -41,8 +40,7 @@ const ROUTE_META: Record<
   'borang-b': { title: 'Borang B Monthly Report', breadcrumb: 'Reporting / Borang B' },
   'all-borang-b': { title: 'Mission Borang B Browser', breadcrumb: 'Reporting / All Borang B' },
   'church-ledger': { title: 'Church Ledger', breadcrumb: 'Reporting / Church Ledger' },
-  'historical-financial-reports': { title: 'Historical Financial Reports', breadcrumb: 'Reporting / History' },
-  'financial-reports': { title: 'Mission Contributions', breadcrumb: 'Reporting / Borang B Contributions' },
+  'financial-reports': { title: 'Financial Report', breadcrumb: 'Reporting / Financial Report' },
   'quarterly-departments': { title: 'Quarterly Department Reports', breadcrumb: 'Reporting / Quarterly Departments' },
   calendar: { title: 'Events & Mission Calendar', breadcrumb: 'Schedule / Calendar' },
   'appointments-todos': { title: 'Appointments & To-Do List', breadcrumb: 'Schedule / Appointments & Tasks' },
@@ -211,9 +209,8 @@ function WorkspaceRouter() {
       {route === 'activities' && profile.userRole !== 'church_treasurer' && <ActivitiesPage />}
       {route === 'borang-b' && profile.userRole !== 'church_treasurer' && <BorangBPage initialContext={reportContext} />}
       {route === 'all-borang-b' && <AllBorangBPage />}
-      {route === 'financial-reports' && (profile.userRole === 'church_treasurer' ? <ChurchLedgerPage /> : <MissionContributionsPage />)}
+      {route === 'financial-reports' && (profile.userRole === 'church_treasurer' ? <ChurchLedgerPage /> : <MissionContributionsPage initialContext={reportContext} />)}
       {route === 'church-ledger' && <ChurchLedgerPage />}
-      {route === 'historical-financial-reports' && <FinancialReportsPage initialContext={reportContext} />}
       {route === 'quarterly-departments' && <QuarterlyDepartmentsPage onManage={() => navigate('admin-department-forms')} />}
       {route === 'calendar' && <CalendarEventsPage />}
       {route === 'appointments-todos' && <AppointmentsTodosPage />}

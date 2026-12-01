@@ -71,6 +71,22 @@ test('mission contribution verification uses only submitted district pastor Bora
  await env.withSecurityRulesDisabled(async c=>{await updateDoc(doc(c.firestore(),'borang_b_reports/b'),{tithe:80});});
  assert.equal((await sparkContributions(db('a'),'a',{missionId:'m',year:2026})).tithe,0);
 });
+test('mission financial report adds ministry statistics, YTD and a Stewardship cross-check scoped to the district',async()=>{
+ const jan={userId:'p',missionId:'m',districtId:'d',month:'2026-01-01T00:00:00.000',status:'submitted',tithe:70,offerings:30,pastorName:'Pastor',baptisms:5,membersBeginning:100,membersEnd:103};
+ const feb={...jan,month:'2026-02-01T00:00:00.000',tithe:40,offerings:20,baptisms:2};
+ await env.withSecurityRulesDisabled(async c=>{
+  await setDoc(doc(c.firestore(),'borang_b_reports/jan'),jan);
+  await setDoc(doc(c.firestore(),'borang_b_reports/feb'),feb);
+  await setDoc(doc(c.firestore(),'quarterly_department_reports/stew'),{missionId:'m',districtId:'d',churchId:'c',year:2026,quarter:1,departmentKey:'penatalayanan',status:'submitted',submittedBy:'t',
+   values:{months:[{titheAmount:70,offeringAmount:30,titheGivers:10,systematicGivers:5},{titheAmount:0,offeringAmount:0},{titheAmount:0,offeringAmount:0}]}});
+ });
+ const monthly:any=await sparkContributions(db('a'),'a',{missionId:'m',year:2026,month:1});
+ assert.equal(monthly.tithe,7000);assert.equal(monthly.baptisms,5);assert.equal(monthly.membersBeginning,100);assert.equal(monthly.membersEnd,103);
+ assert.equal(monthly.byDistrict.d.tithe,7000);assert.equal(monthly.byDistrict.d.baptisms,5);assert.equal(monthly.byDistrict.d.reportCount,1);
+ assert.ok(monthly.stewardship);assert.equal(monthly.stewardship.byDistrict.d.tithe,7000);assert.equal(monthly.stewardship.byDistrict.d.offerings,3000);
+ const ytd:any=await sparkContributions(db('a'),'a',{missionId:'m',year:2026,uptoMonth:2});
+ assert.equal(ytd.tithe,11000);assert.equal(ytd.baptisms,7);assert.equal(ytd.stewardship,undefined);
+});
 test('concurrent expenses cannot overspend and old postings cannot be replayed',async()=>{
  await call('t',receipt({requestId:'first'}));
  const results=await Promise.allSettled([call('t',{action:'post',kind:'expense',date:'2026-01-04',amount:4000,fund:'offerings'}),call('t',{action:'post',kind:'expense',date:'2026-01-04',amount:4000,fund:'offerings'})]);

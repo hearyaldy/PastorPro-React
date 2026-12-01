@@ -11,7 +11,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { collection, onSnapshot } from 'firebase/firestore';
 import { CheckCircle2, Clock, Download, Eye, FileJson, Printer, Search, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
-import { listenMissionData } from '../lib/queryScope';
+import { listenMissionData, isGlobalAdmin } from '../lib/queryScope';
 import { useMission } from '../contexts/MissionContext';
 import { db, OperationType, reportListenerError } from '../lib/firebase';
 import {
@@ -27,8 +27,24 @@ import type { BorangBReport } from '../types';
 export function AllBorangBPage() {
   const labels = useHierarchyLabels();
   const { profile, capabilities } = useAuth();
-  const { districts, regions, staff } = useMission();
+  const { missions, districts: allDistricts, regions: allRegions, staff } = useMission();
   const { notify } = useToast();
+
+  // Submission tracker and filter dropdowns must stay within the viewer's own
+  // mission (or union, for Union MAUM) — useMission()'s districts/regions are
+  // unscoped org-wide, same pattern as AdminChurchPanel.tsx.
+  const permittedMissions = useMemo(
+    () => (profile ? missions.filter((m) => isGlobalAdmin(profile) || (profile.userRole === 'union_maum' && !!profile.unionId && m.unionId === profile.unionId) || m.id === profile.missionId) : []),
+    [missions, profile],
+  );
+  const districts = useMemo(
+    () => allDistricts.filter((d) => permittedMissions.some((m) => m.id === d.missionId)),
+    [allDistricts, permittedMissions],
+  );
+  const regions = useMemo(
+    () => allRegions.filter((r) => permittedMissions.some((m) => m.id === r.missionId)),
+    [allRegions, permittedMissions],
+  );
 
   const now = new Date();
   const [viewMode, setViewMode] = useState<'reports' | 'tracker'>('reports');

@@ -117,6 +117,53 @@ share one Firebase project). Tests: `tests/userInvites.rules.test.ts` (8
 emulator tests). Not yet verified: a real signed-in invite → Flutter
 sign-in → claimed round trip.
 
+## Financial Report page (combined, Borang-B-only) — 2026-12-01
+
+User decision: combine "Historical Financial Reports" and "Mission Contributions"
+into one page named "Financial Report." No reconciliation against Church
+Treasurer/`financial_reports` data — all financial and ministry statistics come
+from submitted, verified Borang B only. The one reconciliation kept is against
+Stewardship (Penatalayanan), since it is submitted independently of both the
+treasurer and Borang B.
+
+- Route `financial-reports` (nav label and page title renamed to "Financial
+  Report") now renders the expanded page; route `historical-financial-reports`
+  and its nav entry are removed. `FinancialReportsPage.tsx` is preserved,
+  unwired, on disk only — not deleted, matching this project's existing
+  bench-rather-than-delete convention for retired code.
+- `sparkContributions` (`src/lib/sparkLedger.ts`) extended, not replaced: same
+  submitted-only, duplicate-pastor/month-excluded, rules-validated-verification
+  policy as before. Additions: every `BORANG_B_SECTIONS` ministry statistic
+  (not just tithe/offerings) summed per report and per district; an optional
+  `uptoMonth` input for a January-through-month YTD total alongside the
+  existing exact-month/full-year modes; a `byDistrict` rollup; and a
+  `stewardship` cross-check (only computed for an exact-month call, never for
+  YTD/full-year) comparing each district's Borang B tithe+offerings against
+  that district's churches' submitted Stewardship (`quarterly_department_reports`,
+  `departmentKey: 'penatalayanan'`) tithe/offering for the matching quarter and
+  month-slot, using the same 1%-at-RM10+/RM0.01-below tolerance used elsewhere.
+  No new Firestore rules were needed: the existing `quarterly_department_reports`
+  list rule already permits the same mission/district-scoped roles this
+  function already required for the Borang B read.
+- `MissionContributionsPanel.tsx` rewritten to show: headline + YTD financial
+  stats, reporting coverage (districts with no submitted Borang B this period,
+  computed client-side from `useMission()`'s district roster), a per-district
+  breakdown table, the Stewardship-vs-Borang-B table, grouped ministry
+  statistics (all `BORANG_B_SECTIONS`), the existing excluded-records list, and
+  consolidated CSV/Excel/print export.
+- Tests: one new emulator test in `tests/sparkLedger.rules.test.ts` covering
+  ministry-stat aggregation, the `byDistrict` rollup, YTD, and the Stewardship
+  cross-check (12/12 pass in `test:church-ledger`); 108/108 root rules tests,
+  68/68 unit tests, TypeScript and production build all pass unchanged.
+- Follow-up done (2026-12-01): the My Ministry "Reports" tab no longer embeds
+  `MissionContributionsPanel` or its own separate, looser Treasurer-vs-
+  Borang-B reconciliation (unfiltered by submitted status, no duplicate
+  exclusion, no verification cache). It now links to this page instead
+  ("Open Financial Report for {period}"); see the matching `SYNC_FIX_PLAN.md`
+  change-log entry for exactly what was kept (Treasurer YTD, coverage, the
+  financial-report editor, the Borang B shortcut, a trimmed print) versus
+  removed.
+
 ## Union MAUM observer extension — 2026-11-28
 
 User-approved behavior: Union MAUM views data for every mission under its assigned

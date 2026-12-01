@@ -216,6 +216,24 @@ export function AdminManagementPage({ onManageDepartmentForms, onNavigate }: { o
     );
   }, [profile]);
 
+  // Mission/Region/District admin tabs: a mission admin manages only their own
+  // mission's hierarchy. `missions`/`regions`/`districts` from useMission() are
+  // unfiltered (other roles, e.g. union_maum label resolution, legitimately
+  // read across missions), so scope the admin tabs' own rendering here rather
+  // than tightening that shared read for every consumer.
+  const scopedMissions = useMemo(
+    () => (capabilities.canManageMissions ? missions : missions.filter((m) => m.id === profile?.missionId)),
+    [missions, capabilities.canManageMissions, profile?.missionId],
+  );
+  const scopedRegions = useMemo(
+    () => (capabilities.canManageMissions ? regions : regions.filter((r) => r.missionId === profile?.missionId)),
+    [regions, capabilities.canManageMissions, profile?.missionId],
+  );
+  const scopedDistricts = useMemo(
+    () => (capabilities.canManageMissions ? districts : districts.filter((d) => d.missionId === profile?.missionId)),
+    [districts, capabilities.canManageMissions, profile?.missionId],
+  );
+
   const pendingUsers = useMemo(
     () => users.filter((u) => resolveApprovalStatus(u) === 'pending'),
     [users],
@@ -248,18 +266,18 @@ export function AdminManagementPage({ onManageDepartmentForms, onNavigate }: { o
 
   const filteredRegions = useMemo(
     () =>
-      regions.filter(
+      scopedRegions.filter(
         (r) => regionMissionFilter === 'all' || r.missionId === regionMissionFilter,
       ),
-    [regions, regionMissionFilter],
+    [scopedRegions, regionMissionFilter],
   );
 
   const filteredDistricts = useMemo(
     () =>
-      districts.filter(
+      scopedDistricts.filter(
         (d) => districtRegionFilter === 'all' || d.regionId === districtRegionFilter,
       ),
-    [districts, districtRegionFilter],
+    [scopedDistricts, districtRegionFilter],
   );
 
   const filteredChurches = useMemo(
@@ -1496,7 +1514,7 @@ export function AdminManagementPage({ onManageDepartmentForms, onNavigate }: { o
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border-hairline)]">
-                {missions.map((m) => {
+                {scopedMissions.map((m) => {
                   const rCount = regions.filter((r) => r.missionId === m.id).length;
                   const cCount = churches.filter((c) => c.missionId === m.id).length;
                   const unionLabel =
@@ -1588,11 +1606,11 @@ export function AdminManagementPage({ onManageDepartmentForms, onNavigate }: { o
                 </label>
                 <select
                   disabled={Boolean(editingRegion)}
-                  value={regionMissionId || missions[0]?.id || ''}
+                  value={regionMissionId || scopedMissions[0]?.id || ''}
                   onChange={(e) => setRegionMissionId(e.target.value)}
                   className="w-full px-3 py-2 text-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] disabled:opacity-60"
                 >
-                  {missions.map((m) => (
+                  {scopedMissions.map((m) => (
                     <option key={m.id} value={m.id}>
                       {m.name}
                     </option>
@@ -1643,7 +1661,7 @@ export function AdminManagementPage({ onManageDepartmentForms, onNavigate }: { o
               className="px-3 py-1.5 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
             >
               <option value="all">All Missions</option>
-              {missions.map((m) => (
+              {scopedMissions.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.name}
                 </option>
@@ -1746,11 +1764,11 @@ export function AdminManagementPage({ onManageDepartmentForms, onNavigate }: { o
                   Region
                 </label>
                 <select
-                  value={districtRegionId || regions[0]?.id || ''}
+                  value={districtRegionId || scopedRegions[0]?.id || ''}
                   onChange={(e) => setDistrictRegionId(e.target.value)}
                   className="w-full px-3 py-2 text-sm rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
                 >
-                  {regions.map((r) => (
+                  {scopedRegions.map((r) => (
                     <option key={r.id} value={r.id}>
                       {r.name}
                     </option>
@@ -1801,7 +1819,7 @@ export function AdminManagementPage({ onManageDepartmentForms, onNavigate }: { o
               className="px-3 py-1.5 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
             >
               <option value="all">All Regions</option>
-              {regions.map((r) => (
+              {scopedRegions.map((r) => (
                 <option key={r.id} value={r.id}>
                   {r.name}
                 </option>
