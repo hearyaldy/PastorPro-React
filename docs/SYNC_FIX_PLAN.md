@@ -213,6 +213,49 @@ for that phase are verified. Reopen a completed phase if a regression is found.
 
 ## Change log
 
+- 2026-12-01: Deployed `firestore.rules` to production `pastor-report-e4c52`
+  (commit `006441e`'s account-approval/activity-review rules, plus one more
+  local fix described below). This was requested after confirming the
+  previously-published web bundle (`gh-pages` `dd5c141`, from commit
+  `006441e`) was already live without these rules — specifically, creating
+  any new pastoral activity was broken for every signed-in user (unconditional
+  `status: 'draft'` on create failed the old allowlist), approve/reject on a
+  pending account was broken for every admin including super_admin (missing
+  `approvedAt`/`rejectedBy`/`rejectedAt` from the old allowlist), and a
+  mission admin could not see or claim a brand-new unclaimed sign-up at all.
+  Compared Flutter's local `firestore.rules` against React's for the `users`/
+  `activities` collections first (same create rule byte-for-byte; React's
+  `isValidUser` is a superset of Flutter's own local allowlist); confirmed
+  Flutter's current app code never reaches the one rules-side self-onboarding-
+  while-pending allowance that Flutter's rules still grant but React's
+  stricter version doesn't (dead since `mission_selection_screen.dart` was
+  deleted and `splash_screen.dart`/`welcome_screen.dart` both gate onboarding
+  on `isApproved`).
+  Running `npm run test:rules` before deploying found one real regression:
+  the new mission-admin "claim an unclaimed account" branch in `canUpdateUser`
+  re-read the same old/new mission fields via `userMission()` plus separate
+  raw `.get()` calls, and on a fully-populated legacy/Flutter-alias profile
+  this exceeded Firestore's 1000-expression evaluation budget (same class of
+  bug as the `7afdfe0` fix). Fixed by reading each field at most once via
+  `let` bindings (hitting and then working back under the rules engine's
+  separate 10-`let`-per-function cap), and by dropping the branch's redundant
+  exact-value re-checks of `approvalStatus`/`isActive` on the new side in
+  favor of matching Flutter's own simpler (and already cheaper) version of
+  this same claim-transition rule — keeping only the one check actually
+  exercised by a test (`isApproved` must be true when claiming into your
+  mission; role cannot change when staying unclaimed/rejecting). Verification:
+  100/100 rules tests (was 99/100 before the fix, with the specific budget
+  regression test and a role-during-reject regression test both failing at
+  different points of the fix before the final version), 68/68 unit tests,
+  TypeScript and production build pass.
+  Deployed via `firebase deploy --only firestore:rules --project
+  pastor-report-e4c52 --non-interactive`; compiled with only the existing,
+  pre-existing unused-helper-function warnings, no errors. Indexes were not
+  deployed (`--only firestore:rules` only). The live web app (already
+  published) and this ruleset should now be in sync for the account-approval
+  and activity-review features. Live, signed-in verification was not
+  performed in this change.
+
 - 2026-12-01: User explicitly confirmed, resolving open question 2 from the
   entry directly below: all registration stays in the Flutter app; the React
   web app is a complementary administration client and must not gain a

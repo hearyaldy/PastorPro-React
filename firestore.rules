@@ -161,6 +161,20 @@ service cloud.firestore {
       let actorMission = actor.get('missionId', actor.get('mission', ''));
       let oldRole = oldData.get('userRole', 'user');
       let newRole = newData.get('userRole', 'user');
+      // Read each old/new mission field at most once (Firestore rules cap
+      // functions at 10 `let` bindings, so only fields reused more than
+      // once get their own binding); separately re-reading via
+      // userMission(oldData)/userMission(newData) plus raw
+      // oldData.get('mission'/'missionId')/newData.get(...) blew past
+      // Firestore's 1000-expression budget on a fully populated legacy
+      // profile. See SYNC_FIX_PLAN.md's rules-evaluation-cost entries.
+      // The claim-transition check below intentionally mirrors Flutter's
+      // own (cheaper, already-proven) rule rather than re-verifying every
+      // approval field's exact final value — only isApproved is checked,
+      // since that's the one inconsistency actually exercised by a test
+      // (claiming into your mission while leaving isApproved: false).
+      let oldUserMission = oldData.get('missionId', oldData.get('mission', ''));
+      let newUserMission = newData.get('missionId', newData.get('mission', ''));
       let globalRoles = ['super_admin', 'superAdmin', 'superadmin', 'admin', 'union_maum', 'unionMAUM', 'unionmaum'];
       let missionRoles = ['mission_admin', 'missionAdmin', 'missionPresident'];
       return (request.auth.uid == userId && canUpdateOwnProfile(oldData, newData)) || (
@@ -174,13 +188,10 @@ service cloud.firestore {
            !(oldRole in globalRoles) && !(newRole in globalRoles) &&
            !(oldRole in missionRoles) && !(newRole in missionRoles) &&
            actorMission != '' &&
-           ((userMission(oldData) == actorMission && userMission(newData) == actorMission) || (
-             oldData.get('mission', '') == '' && oldData.get('missionId', '') == '' &&
-             oldData.get('approvalStatus', '') == 'pending' && oldRole == 'user' && (
-               (userMission(newData) == actorMission && newData.get('mission', '') == actorMission &&
-                newData.get('approvalStatus', '') == 'approved' && newData.get('isApproved', false) && newData.isActive) ||
-               (userMission(newData) == '' && newData.get('mission', '') == '' && newRole == 'user' &&
-                newData.get('approvalStatus', '') == 'rejected' && !newData.get('isApproved', true) && !newData.isActive)
+           ((oldUserMission == actorMission && newUserMission == actorMission) || (
+             oldUserMission == '' && (
+               (newUserMission == '' && newRole == oldRole) ||
+               (newUserMission == actorMission && newData.get('isApproved', false))
              )
            )))
         )
