@@ -213,6 +213,18 @@ for that phase are verified. Reopen a completed phase if a regression is found.
 
 ## Change log
 
+- 2026-12-01: Released the current React changes: consolidated Financial Report
+  and My Ministry reporting cleanup, mission-scoped admin views, and related
+  UI/tests. Source commit `6948e59` was pushed to `main`, along with the three
+  commits that were already ahead locally. TypeScript, all 68 unit tests, all
+  12 church-ledger emulator tests, the Pages artifact test, two mission browser
+  tests, and two focused mobile mission browser tests pass. Production build
+  and live GitHub Pages browser smoke test pass. Pages commit `2fbd1ad` was
+  published to `gh-pages`; live landing/app endpoints return HTTP 200 and the
+  app loads the new bundle. No Firebase rules, backend services, accounts, or
+  stored data were deployed or changed. Broader synchronization phases remain
+  open.
+
 - 2026-12-01: Completed the planned My Ministry "Reports" tab cleanup
   (flagged, not yet acted on, in the Financial Report change-log entry
   below). `MissionReportingDashboard.tsx` no longer embeds
@@ -313,12 +325,12 @@ for that phase are verified. Reopen a completed phase if a regression is found.
   `historical-financial-reports` and `FinancialReportsPage.tsx`'s nav entry
   are retired (file preserved on disk, unwired, per this project's existing
   bench convention); route `financial-reports` now serves the expanded page
-  under the title "Financial Report." Flagged, not yet acted on: My
-  Ministry's "Reports" tab still has its own separate, looser Treasurer-vs-
-  Borang-B reconciliation and an embedded old-pattern contributions panel,
-  which is legacy/duplicate relative to this new page — planned as a
-  follow-up cleanup, out of scope for this change. No backend rules changes
-  were needed. Not yet deployed to GitHub Pages or committed.
+  under the title "Financial Report." Follow-up completed: My Ministry's
+  "Reports" tab no longer embeds the old contributions panel or its separate,
+  looser Treasurer-vs-Borang-B reconciliation; it links to this Financial
+  Report page instead while retaining the Treasurer YTD summary, coverage,
+  report editor, Borang B shortcut, and a trimmed print view. No backend rules
+  changes were needed.
 
 - 2026-12-01: Implemented the user's requested "add user by email and assign
   mission" admin feature as a pre-assignment invite, per the user's explicit
