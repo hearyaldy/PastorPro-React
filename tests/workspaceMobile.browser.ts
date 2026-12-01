@@ -20,14 +20,14 @@ before(async () => {
   const cleared = await fetch(`http://127.0.0.1:8088/emulator/v1/projects/${project}/databases/(default)/documents`, { method: 'DELETE' });
   assert.ok(cleared.ok, 'Clear demo Firestore fixtures');
   let pastorAccount = '', treasurerAccount = '';
-  for (const role of ['super', 'pastor', 'union', 'treasurer', 'unassigned', 'mission-admin']) {
+  for (const role of ['super', 'pastor', 'union', 'treasurer', 'unassigned', 'mission-admin', 'secretary']) {
     const created = await fetch(`http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-mobile-fixture-key`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: `${role}@mobile.example.com`, password: 'Demo-mobile-only-123', returnSecureToken: true }) });
     const account = await created.json();
     assert.ok(account.localId, JSON.stringify(account));
     if (role === 'pastor') pastorAccount = account.localId;
     if (role === 'treasurer') treasurerAccount = account.localId;
     await fetch(`http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/projects/${project}/accounts:update`, { method: 'POST', headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' }, body: JSON.stringify({ localId: account.localId, emailVerified: true }) });
-    await seed(`users/${account.localId}`, { uid: account.localId, email: `${role}@mobile.example.com`, displayName: `${role} Mobile Tester`, userRole: role === 'super' ? 'superAdmin' : role === 'mission-admin' ? 'missionAdmin' : role === 'union' ? 'unionMAUM' : role === 'treasurer' ? 'churchTreasurer' : role === 'unassigned' ? 'user' : 'districtPastor', role: 'user', isAdmin: role === 'super', unionId: 'u', missionId: 'm', mission: 'm', districtId: role === 'unassigned' ? '' : 'd', district: role === 'unassigned' ? '' : 'd', regionId: 'r', churchId: role === 'unassigned' ? '' : 'c', isActive: true, isApproved: true, approvalStatus: 'approved', onboardingCompleted: true });
+    await seed(`users/${account.localId}`, { uid: account.localId, email: `${role}@mobile.example.com`, displayName: `${role} Mobile Tester`, userRole: role === 'secretary' ? 'ministerialSecretary' : role === 'super' ? 'superAdmin' : role === 'mission-admin' ? 'missionAdmin' : role === 'union' ? 'unionMAUM' : role === 'treasurer' ? 'churchTreasurer' : role === 'unassigned' ? 'user' : 'districtPastor', role: 'user', isAdmin: role === 'super', unionId: 'u', missionId: 'm', mission: 'm', districtId: role === 'unassigned' ? '' : 'd', district: role === 'unassigned' ? '' : 'd', regionId: 'r', churchId: role === 'unassigned' ? '' : 'c', isActive: true, isApproved: true, approvalStatus: 'approved', onboardingCompleted: true });
     if (role === 'pastor') await seed('borang_b_reports/mobile-report', { ...emptyBorangB(), id: 'mobile-report', userId: account.localId, userName: 'pastor Mobile Tester', missionId: 'm', districtId: 'd', churchId: 'c', month: '2026-11-01T00:00:00.000', status: 'draft', membersEnd: 120, bibleStudies: 4, baptisms: 3, createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z' });
   }
   await seed('unions/u', { name: 'Sample Union', code: 'SU', isActive: true });
@@ -582,4 +582,45 @@ test('church ledger treasurer posting and pastor review keep mission totals Bora
   const bytes=Buffer.concat(chunks).toString('latin1');assert.ok(!bytes.includes('(RM 150.00)'));
   await page.setViewportSize({width:1440,height:900});await page.screenshot({path:'/private/tmp/pastorpro-church-ledger.png',fullPage:true});
  } finally { await browser.close(); }
+});
+
+test('activity submissions stay private until explicitly submitted and secretary review is read-only', { timeout: 60000 }, async () => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true });
+  try {
+    const pastor = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    const secretary = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await pastor.goto(`${origin}/tests/fixtures/workspace-mobile.html?role=pastor`);
+    await visit(pastor, 'Pastoral Activities');
+    await pastor.getByRole('button', { name: 'Log Activity', exact: true }).first().click();
+    const dialog = pastor.getByRole('dialog', { name: 'Pastoral activity' });
+    await dialog.getByPlaceholder('e.g. Sabbath Visitation at Kg. Kiulu').fill('Private pastoral visit');
+    await dialog.locator('input[type=date]').fill('2026-11-15');
+    await dialog.getByRole('button', { name: 'Save Activity', exact: true }).click();
+    await dialog.waitFor({ state: 'detached' });
+    await pastor.getByLabel('Activity report month').fill('2026-11');
+    await pastor.getByText('Private pastoral visit', { exact: true }).waitFor();
+    await secretary.goto(`${origin}/tests/fixtures/workspace-mobile.html?role=secretary`);
+    await visit(secretary, 'Pastoral Activities');
+    await secretary.getByLabel('Activity report month').fill('2026-11');
+    await secretary.getByText('No activities match your current filter', { exact: true }).waitFor();
+    assert.equal(await secretary.getByRole('button', { name: 'Log Activity', exact: true }).count(), 0);
+    await pastor.getByRole('button', { name: 'Submit Month for Review', exact: true }).click();
+    await pastor.getByText('Submitted for review', { exact: true }).waitFor();
+    await secretary.getByText('Private pastoral visit', { exact: true }).waitFor();
+    assert.ok(await secretary.getByRole('cell', { name: 'pastor Mobile Tester', exact: true }).isVisible());
+    assert.equal(await secretary.getByRole('button', { name: 'Edit activity', exact: true }).count(), 0);
+    assert.equal(await secretary.getByRole('button', { name: 'Delete activity', exact: true }).count(), 0);
+    await secretary.getByLabel('Filter pastor').selectOption({ label: 'pastor Mobile Tester' });
+    const csvEvent = secretary.waitForEvent('download');
+    await secretary.getByRole('button', { name: 'CSV', exact: true }).click();
+    const csv = await csvEvent;
+    assert.ok(csv.suggestedFilename().endsWith('.csv'));
+    await secretary.getByRole('button', { name: 'Preview / Print PDF', exact: true }).click();
+    await secretary.getByRole('dialog').waitFor();
+    await secretary.keyboard.press('Escape');
+    await pastor.getByRole('button', { name: 'Return to Draft', exact: true }).click();
+    await secretary.getByText('No activities match your current filter', { exact: true }).waitFor();
+    await secretary.getByLabel('Activity view').selectOption('own');
+    await secretary.getByRole('button', { name: 'Log Activity', exact: true }).first().waitFor();
+  } finally { await browser.close(); }
 });

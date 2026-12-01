@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { getModularInstance } from '@firebase/util';
 import { after, before, beforeEach, test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import {
@@ -8,9 +9,11 @@ import {
   type RulesTestEnvironment,
 } from '@firebase/rules-unit-testing';
 import {
-  collection, deleteDoc, doc, getDoc, getDocs, query, serverTimestamp, setDoc, updateDoc, where,
+  type Firestore, collection, deleteDoc, deleteField, doc, getDoc, getDocs, query, serverTimestamp, setDoc, updateDoc, where,
 } from 'firebase/firestore';
 import { readActivity, writeActivity } from '../src/lib/activities';
+import { activityQuery } from '../src/lib/activityReview';
+import { readUserProfile } from '../src/lib/userProfiles';
 
 // A demo project and an explicit emulator host prevent accidental production access.
 const emulatorHost = process.env.FIRESTORE_EMULATOR_HOST;
@@ -479,4 +482,56 @@ test('cloud resource links preserve Flutter aliases, sharing tokens and extensio
   await assertFails(updateDoc(doc(db, 'resources/cloud-folder'), { missionId: 'foreign', updatedAt: serverTimestamp() }));
   for (const unsafe of ['file:///local/file.pdf', 'javascript:alert(1)', 'data:text/plain,test']) await assertFails(updateDoc(doc(db, 'resources/cloud-folder'), { url: unsafe, fileUrl: unsafe, updatedAt: serverTimestamp() }));
   await assertFails(updateDoc(doc(db, 'resources/cloud-folder'), { linkType: 'upload', updatedAt: serverTimestamp() }));
+});
+
+for (const role of ['ministerial_secretary', 'ministerialSecretary']) test(`${role} reviews explicitly submitted activities in its mission only`, async () => {
+  await seed({
+    'users/secretary': user('secretary', { userRole: role, missionId: 'mission-a' }),
+    'users/pastor': user('pastor', { userRole: 'districtPastor', missionId: 'mission-a' }),
+    'activities/submitted': { userId: 'pastor', missionId: 'mission-a', status: 'submitted', pastorName: 'pastor' },
+    'activities/draft': { userId: 'pastor', missionId: 'mission-a', status: 'draft' },
+    'activities/legacy': { userId: 'pastor', missionId: 'mission-a' },
+    'activities/foreign': { userId: 'other', missionId: 'mission-b', status: 'submitted' },
+  });
+  const db = dbFor('secretary');
+  const profile = readUserProfile('secretary', { userRole: role, missionId: 'mission-a' });
+  assert.deepEqual((await assertSucceeds(getDocs(activityQuery(getModularInstance<Firestore>(db as unknown as { _delegate: Firestore }), profile, true)))).docs.map(d => d.id), ['submitted']);
+  await assertSucceeds(getDoc(doc(db, 'activities/submitted')));
+  for (const id of ['draft', 'legacy', 'foreign']) await assertFails(getDoc(doc(db, 'activities', id)));
+  await assertFails(getDocs(query(collection(db, 'activities'), where('missionId', '==', 'mission-a'))));
+  await assertFails(getDocs(collection(db, 'activities')));
+  await assertFails(updateDoc(doc(db, 'activities/submitted'), { title: 'Changed', updatedAt: serverTimestamp() }));
+  await assertFails(deleteDoc(doc(db, 'activities/submitted')));
+});
+
+test('pastor explicitly submits, withdraws before editing, and cannot spoof submission scope or author', async () => {
+  await seed({
+    'users/pastor': user('pastor', { missionId: 'mission-a' }),
+    'users/admin': user('admin', { userRole: 'superAdmin' }),
+    'users/secretary': user('secretary', { userRole: 'ministerialSecretary', missionId: 'mission-a' }),
+  });
+  const ref = doc(dbFor('pastor'), 'activities/review-flow');
+  const data = { userId: 'pastor', activities: 'Visitation', date: '2026-11-01', missionId: 'mission-a', createdAt: serverTimestamp(), updatedAt: serverTimestamp() };
+  await assertFails(setDoc(ref, { ...data, status: 'submitted', submittedAt: serverTimestamp(), pastorName: 'pastor' }));
+  await assertSucceeds(setDoc(ref, data));
+  const submission = { status: 'submitted', pastorName: 'pastor', submittedAt: serverTimestamp(), updatedAt: serverTimestamp() };
+  await assertFails(updateDoc(ref, { ...submission, missionId: 'mission-b' }));
+  await assertFails(updateDoc(ref, { ...submission, pastorName: 'Other pastor' }));
+  await assertFails(updateDoc(ref, { status: 'invalid', updatedAt: serverTimestamp() }));
+  await assertFails(updateDoc(doc(dbFor('admin'), ref.path), submission));
+  await assertSucceeds(updateDoc(ref, submission));
+  await assertSucceeds(getDoc(doc(dbFor('secretary'), ref.path)));
+  await assertFails(updateDoc(ref, { activities: 'Edited while submitted', updatedAt: serverTimestamp() }));
+  await assertFails(updateDoc(ref, { status: 'draft', updatedAt: serverTimestamp() }));
+  await assertSucceeds(updateDoc(ref, { status: 'draft', submittedAt: deleteField(), updatedAt: serverTimestamp() }));
+  await assertFails(getDoc(doc(dbFor('secretary'), ref.path)));
+  await assertSucceeds(updateDoc(ref, { activities: 'Edited privately', updatedAt: serverTimestamp() }));
+});
+
+test('inactive, unassigned and forged-role secretaries cannot read submitted activities', async () => {
+  await seed({ 'activities/review': { userId: 'pastor', missionId: 'mission-a', status: 'submitted' },
+    'users/inactive': user('inactive', { userRole: 'ministerialSecretary', missionId: 'mission-a', isActive: false }),
+    'users/unassigned': user('unassigned', { userRole: 'ministerialSecretary' }),
+    'users/forged': user('forged', { missionId: 'mission-a', role: 'Ministerial Secretary' }) });
+  for (const uid of ['inactive', 'unassigned', 'forged']) await assertFails(getDoc(doc(dbFor(uid), 'activities/review')));
 });

@@ -1,7 +1,7 @@
 # React and Flutter synchronization fix plan
 
 Created: 2026-11-27 (Asia/Bangkok)
-Last updated: 2026-11-29 (Asia/Bangkok)
+Last updated: 2026-12-01 (Asia/Bangkok)
 
 ## Objective and decisions
 
@@ -212,6 +212,131 @@ with a concrete explanation. Mark Complete only when all completion requirements
 for that phase are verified. Reopen a completed phase if a regression is found.
 
 ## Change log
+
+- 2026-12-01: User explicitly confirmed, resolving open question 2 from the
+  entry directly below: all registration stays in the Flutter app; the React
+  web app is a complementary administration client and must not gain a
+  self-registration entry point. This matches and reaffirms the existing
+  2026-11-28 web-registration-lockout decision already in place (web signs out
+  any first-time Google/email sign-in with no existing `users/{uid}` doc) — no
+  code change needed for this question. The remaining open item from that
+  review is the email-on-approval feature, which still does not exist in
+  either app.
+
+- 2026-12-01: Answered the user's readiness question for the Google sign-in →
+  pending approval → admin-set mission/district → (optional) email →
+  onboarding-skip flow by re-reading both apps' current registration/approval
+  code directly (not just the prior review entry's summary below). Confirmed
+  Flutter's described flow matches its code: `auth_service.dart`'s
+  `signInWithGoogle` creates a pending (`isApproved:false`,
+  `approvalStatus:'pending'`, `mission:''`) profile on first Google sign-in;
+  `splash_screen.dart` routes an unapproved user straight to Home, where
+  `pending_approval_screen.dart` blocks the dashboard; `pending_account_
+  approvals_screen.dart`'s approve dialog is the only place mission/district/
+  region get assigned, and `user_management_service.dart`'s `approveUser` sets
+  `onboardingCompleted:true` in the same write, so onboarding is skipped exactly
+  as described. Confirmed React's admin side (`src/lib/accountApproval.ts`,
+  `AdminManagementPage.tsx`'s approve/reject handlers, `App.tsx`'s pending/
+  rejected gates, `userProfiles.ts`'s `writeUserUpdates` keeping `isApproved`/
+  `isActive`/`approvalStatus` in sync) already implements the matching approval/
+  gating/mission-assignment half of this flow and is consistent with Flutter's
+  fields.
+
+  Confirmed gaps, none fixed in this review:
+  1. No email-on-approval exists anywhere: neither Flutter's `functions/
+     index.js` (only `deleteUserCompletely`) nor React's `functions/`
+     (deletion and church-ledger callables only) sends mail. This is unbuilt,
+     not broken, and the project's current Spark plan (see the church-ledger
+     v2 checkpoint above) may constrain which approach works before committing
+     to one. **2026-12-01 follow-up: resolved — the user chose to skip email
+     notification for now** rather than upgrade to Blaze or send client-side
+     via a third-party provider; approved users continue to rely on the
+     existing in-app "Refresh Status" flow (Flutter) / normal re-sign-in
+     (React) to discover approval. No functions code added or deployed.
+  2. React's web sign-in explicitly refuses to self-register a new Google
+     account (2026-11-28 decision below: only the Flutter app registers; a
+     first-time web sign-in is immediately signed back out with a toast). This
+     matches "registration happens in the app" read as Flutter-only, but would
+     conflict with also wanting web self-registration. Needs the user's
+     explicit confirmation before either app's registration entry point changes.
+  **2026-12-01 follow-up: resolved.** The user confirmed all registration stays
+  in Flutter; React is a complementary administration client only. No change
+  needed; this matches the existing lockout.
+  3. Flutter bugs already on record from the entry below remain unfixed:
+     `UserModel` never reads `isActive` (relies on `isApproved`/`approvalStatus`
+     alone — currently safe only because every current writer keeps them in
+     sync, with no defense in depth); `AuthProvider._initializeAuth` clears
+     `isLoading` without waiting for the first profile read, so
+     `splash_screen.dart`'s wait-loop can fall through to "not authenticated"
+     while a valid session's profile is still loading; a Firestore profile
+     read/create failure after Firebase Auth succeeds leaves a signed-in
+     session with no profile and no retry. These are Flutter-side fixes, out
+     of this entry's scope; no Flutter files were edited.
+  4. No live verification: Firebase Auth Google provider enablement, Android
+     OAuth signing-certificate match, and an actual end-to-end admin approval
+     were not exercised against a real device/account in this or the prior
+     review.
+
+  Read-only question-answering pass: no application code, rules, or production
+  data changed in either repository in this entry.
+
+- 2026-12-01: Reviewed Flutter's current Google sign-in service, auth provider,
+  profile model, welcome/splash routing, pending-account screens, administrator
+  approval service, Android OAuth configuration and local users rules. Existing
+  uncommitted changes in both projects were preserved. New Android Google users
+  receive an inactive/pending user profile with no mission; administrators assign
+  the mission and approve/reject it. Found outstanding issues: Flutter's model
+  ignores isActive and does not combine approvalStatus with isApproved, allowing
+  normal UI routing for some backend-blocked profiles; auth initialization clears
+  loading before the initial asynchronous profile read finishes; Google profile
+  read/create failures after Firebase authentication leave a signed-in session.
+  Auth-state profile reads also run concurrently with first-time profile creation
+  and have no stale-result protection. Standalone Dart model checks reproduced
+  normal approval gating for isActive:false/isApproved:true, pending status with
+  no isApproved field, and rejected status with isApproved:true. Targeted Dart
+  analysis of eight flow files passed with zero errors/warnings and one existing
+  withOpacity deprecation info. The Dart launcher attempted an SDK cache write
+  outside the sandbox for the model check; running the existing SDK binary
+  directly succeeded without escalation. No Google auth tests were found in the
+  Flutter test directory. Android package IDs match and google-services.json has
+  a web OAuth client; actual signing-certificate matching, Firebase provider
+  enablement, device OAuth, live rules and end-to-end admin approval were not
+  verified. Review only: no Flutter application/rules changes, production writes,
+  migration or deployment. Phases 3/7 remain incomplete.
+
+- 2026-11-29: User explicitly approved deploying the Ministerial Secretary
+  submitted-activity review feature. Firestore rules deployment succeeded for
+  `pastor-report-e4c52`; release `cloud.firestore` points to ruleset
+  `24aeeb2a-0393-49f7-8562-268d60a1ed2a` (2026-11-29T12:13:39Z).
+  Published the tested Pages artifact to `gh-pages` in commit `14635d7`.
+  Live `https://hearyaldy.github.io/PastorPro-React/app/` serves
+  `index-DUDPG4cU.js`, which matches the tested local artifact byte for byte.
+  Signed-in live operational review remains pending. No production activity
+  submission, data migration, indexes
+  deployment or Flutter publication. Existing records remain unsubmitted.
+
+- 2026-11-29: Implemented the requested Ministerial Secretary activity-report
+  view after clarification that only explicitly submitted reports should be
+  shared. Added explicit draft/submitted fields, month submission and withdrawal,
+  mission/author-checked server submission metadata, and a mission-scoped read-only
+  review query/UI with pastor/month filters and attributed CSV/Excel/PDF output.
+  Existing saved/Flutter activities stay drafts until the author submits them.
+  Kept the secretary's own personal activity view and added no user-directory
+  access. Submitted content requires withdrawal before editing. Source changes:
+  `src/lib/activityReview.ts`, `src/lib/activities.ts`, `src/types/index.ts`,
+  `src/pages/ActivitiesPage.tsx`, `firestore.rules`; emulator/unit/browser fixtures
+  cover privacy and the workflow. The shared contract records the explicit new
+  fields and remaining native submission/withdrawal gap. Verification: 94/94
+  root rules tests, 64/64 unit tests, TypeScript, production build, one end-to-end
+  browser workflow (private save → submit → read-only review/filter/export →
+  withdraw), and one Pages artifact browser check pass; `git diff --check` passes.
+  The first browser attempt was interrupted by the secretary fixture being added
+  during its run; the completed fixture passes on rerun and with the final rules.
+  Only the author can submit; an administrator cannot submit another author's
+  activities on their behalf. The tested Pages artifact is prepared locally.
+  No production rules deployment, publication, migration or Flutter edits in this
+  change. Deployment approval and signed-in live review remain pending.
+  Phases 3/4 remain In progress.
 
 - 2026-11-29: Prepared the verified role-change fixes, regression tests and
   tracker updates for source commit at the user's request. Rebuilt the Pages

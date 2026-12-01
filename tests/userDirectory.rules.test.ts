@@ -99,3 +99,24 @@ test('permission revocation ends directory delivery instead of keeping another s
     });
   } finally { stop?.(); }
 });
+
+test('mission approval queue includes Flutter unclaimed requests but excludes decided and foreign profiles', async () => {
+  if (legacy) return;
+  await env.withSecurityRulesDisabled(async context => {
+    for (const [id, fields] of Object.entries({
+      newcomer: user('user', { mission: '', isApproved: false, isActive: false, approvalStatus: 'pending' }),
+      rejected: user('user', { mission: '', isApproved: false, isActive: false, approvalStatus: 'rejected' }),
+      foreignPending: user('user', { mission: 'b', missionId: 'b', isApproved: false, isActive: false, approvalStatus: 'pending' }),
+    })) await setDoc(doc(context.firestore(), 'users', id), fields);
+  });
+  const ids = await new Promise<string[]>((resolve, reject) => {
+    let stop: (() => void) | undefined;
+    const timer = setTimeout(() => { stop?.(); reject(new Error('Approval queue timed out')); }, 8000);
+    stop = listenUserDirectory(dbFor('manager'), profile, snapshot => {
+      clearTimeout(timer); stop?.(); resolve(snapshot.docs.map(item => item.id));
+    }, failure => { clearTimeout(timer); stop?.(); reject(failure); }, { includeUnclaimedPending: true });
+  });
+  assert.ok(ids.includes('newcomer'));
+  assert.ok(!ids.includes('rejected'));
+  assert.ok(!ids.includes('foreignPending'));
+});

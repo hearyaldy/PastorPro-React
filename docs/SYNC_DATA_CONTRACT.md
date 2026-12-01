@@ -115,6 +115,41 @@ React now provides the same default, a local configurable rate, monthly distance
 cost statistics, matching exports, and an A4 activities PDF. Rates remain local
 in both clients.
 
+### Explicit activity submission for Ministerial Secretary review — 2026-11-29
+
+User decision: only reports explicitly submitted for review are visible to the
+Ministerial Secretary, within the secretary's assigned mission. Saving an activity
+is not submission. Existing Flutter/React records without `status` remain private
+from this reviewer and are displayed as drafts; no retrospective migration.
+
+Optional activity fields: `status` (`draft` or `submitted`), `submittedAt` (server
+timestamp only while submitted), and `pastorName` (author display name snapshot).
+The web Submit Month for Review action atomically submits all saved draft entries
+in the chosen calendar month, independently of search/category filters. It writes
+an assignment-checked `missionId`, author-checked `pastorName`, and server
+submission/update timestamps. Only the author can submit; administrator write
+access does not permit submitting on the author's behalf. A maximum of 500 entries is submitted per month;
+exceeding this rejects the action before any writes. Newly logged entries in an
+already submitted month remain drafts until explicitly submitted.
+
+Secretaries use a server query constrained to both `missionId` and
+`status == submitted`; they can filter by pastor/month/category, preview/print
+and export reports with pastor attribution. The existing personal-activity view
+remains available. This grants no new user-directory access or authority to edit
+another pastor's records. Readers in this role cannot fetch drafts, status-less
+legacy records or other missions' submissions, or run an unscoped report query.
+Submission preserves the mission/name snapshot until the author withdraws it;
+a later author transfer does not reassign historical submitted records silently.
+
+Content edits to submitted activities require Return to Draft first, which
+removes `submittedAt` and hides the activity from secretary review. The author
+then edits and explicitly resubmits. Flutter continues to create compatible
+private activities without the new fields. Its submission/withdrawal interface
+has not been implemented: use the web submission workflow; Flutter content
+updates to submitted entries are denied until withdrawn in the web app. Full
+native review/submission parity remains pending, and Flutter files are unchanged.
+No approval/rejection workflow or monthly immutable snapshot is introduced.
+
 ## Borang B
 
 Collection: `borang_b_reports`. Ownership: `userId`.

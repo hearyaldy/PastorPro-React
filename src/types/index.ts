@@ -102,6 +102,9 @@ export interface UserProfile {
   isActive: boolean;
   approvalStatus?: UserApprovalStatus;
   approvedBy?: string;
+  approvedAt?: unknown;
+  rejectedBy?: string;
+  rejectedAt?: unknown;
   approvalNote?: string;
   onboardingCompleted: boolean;
   createdAt?: unknown;
@@ -331,6 +334,9 @@ export interface PastoralActivity {
   id: string;
   userId: string;
   missionId: string;
+  pastorName?: string;
+  status?: 'draft' | 'submitted';
+  submittedAt?: unknown;
   districtId?: string;
   churchId?: string;
   churchName?: string;

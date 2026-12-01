@@ -23,6 +23,8 @@ export function readActivity(id: string, data: Record<string, unknown>): Pastora
     ...data,
     id,
     userId: String(data.userId || ''),
+    pastorName: String(data.pastorName || ''),
+    status: data.status === 'submitted' ? 'submitted' : 'draft',
     missionId: String(data.missionId || ''),
     title: String(data.activities ?? data.title ?? ''),
     notes: String(data.note ?? data.notes ?? ''),

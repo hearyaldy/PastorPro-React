@@ -1,3 +1,4 @@
+import { accountApprovalUpdates } from '../lib/accountApproval';
 import { AdminHub } from '../components/admin/AdminHub';
 import { UserDirectoryError } from '../components/admin/UserDirectoryError';
 import { listenUserDirectory } from '../lib/userDirectory';
@@ -156,6 +157,7 @@ export function AdminManagementPage({ onManageDepartmentForms, onNavigate }: { o
         setLoadingUsers(false);
         setUsersError(reportListenerError(err, OperationType.LIST, 'users'));
       },
+      { includeUnclaimedPending: true },
     );
     return () => {
       unsub();
@@ -265,65 +267,52 @@ export function AdminManagementPage({ onManageDepartmentForms, onNavigate }: { o
       });
       await logAdminActivity('UPDATE_USER', 'users', summary, target.uid);
       notify(toastMsg, 'success');
+      return true;
     } catch (err) {
-      return reportOperationError(err, OperationType.UPDATE, `users/${target.uid}`);
+      reportOperationError(err, OperationType.UPDATE, `users/${target.uid}`);
+      return false;
     }
   };
 
   const handleApproveUser = async (u: UserProfile) => {
     if (!profile) return;
     const chosenRole = pendingRoleDrafts[u.uid] || u.userRole || 'user';
-    const chosenMissionId =
-      pendingMissionDrafts[u.uid] ?? u.missionId ?? profile.missionId ?? missions[0]?.id ?? '';
+    const chosenMissionId = pendingMissionDrafts[u.uid] ?? (u.missionId || profile.missionId || '');
     const mission = missions.find((m) => m.id === chosenMissionId);
     const chosenDistrictId = pendingDistrictDrafts[u.uid] ?? u.districtId ?? '';
     const district = districts.find((d) => d.id === chosenDistrictId);
-    const region = regions.find((r) => r.id === (district?.regionId || u.regionId));
-
-    await handleUpdateUser(
-      u,
-      {
-        approvalStatus: 'approved',
-        approvedBy: profile.uid,
-        approvalNote: '',
-        isActive: true,
-        userRole: chosenRole,
-        role: chosenRole,
-        roleTitle: ROLE_META[chosenRole].label,
-        level: ROLE_META[chosenRole].level,
-        isAdmin: chosenRole === 'super_admin' || chosenRole === 'admin',
-        ...(mission
-          ? {
-              unionId: mission.unionId || '',
-              unionName: mission.unionName || '',
-              missionId: mission.id,
-              missionName: mission.name,
-            }
-          : {}),
-        ...(region ? { regionId: region.id, regionName: region.name } : {}),
-        ...(district ? { districtId: district.id, districtName: district.name } : {}),
-      },
-      `Approved login for ${u.displayName} (${u.email}) as ${ROLE_META[chosenRole].label}`,
-      `${u.displayName} approved for workspace login.`,
-    );
+    const region = regions.find((r) => r.id === district?.regionId);
+    try {
+      if (chosenDistrictId && !district) throw new Error('Select a valid district.');
+      const updates = accountApprovalUpdates(profile, u, chosenRole, mission, district, region);
+      await handleUpdateUser(u, { ...updates, approvedAt: serverTimestamp() },
+        `Approved login for ${u.displayName} (${u.email}) as ${ROLE_META[chosenRole].label}`,
+        `${u.displayName} approved for workspace login.`,
+      );
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Unable to approve this account.', 'error');
+    }
   };
 
   const handleConfirmRejectUser = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!profile || !rejectModalUser) return;
-    await handleUpdateUser(
+    const rejected = await handleUpdateUser(
       rejectModalUser,
       {
         approvalStatus: 'rejected',
-        approvedBy: profile.uid,
+        rejectedBy: profile.uid,
+        rejectedAt: serverTimestamp(),
         approvalNote: rejectReason.trim().slice(0, 300),
         isActive: false,
       },
       `Rejected login for ${rejectModalUser.displayName} (${rejectModalUser.email})`,
       `Login access declined for ${rejectModalUser.displayName}.`,
     );
-    setRejectModalUser(null);
-    setRejectReason('');
+    if (rejected) {
+      setRejectModalUser(null);
+      setRejectReason('');
+    }
   };
 
   // --- UNION CRUD ---
@@ -676,10 +665,10 @@ export function AdminManagementPage({ onManageDepartmentForms, onNavigate }: { o
                 {pendingUsers.map((u) => {
                   const draftRole = pendingRoleDrafts[u.uid] || u.userRole || 'user';
                   const draftMissionId =
-                    pendingMissionDrafts[u.uid] ?? u.missionId ?? missions[0]?.id ?? '';
+                    pendingMissionDrafts[u.uid] ?? (u.missionId || profile?.missionId || '');
                   const draftDistrictId = pendingDistrictDrafts[u.uid] ?? u.districtId ?? '';
                   const missionDistricts = districts.filter(
-                    (d) => !draftMissionId || d.missionId === draftMissionId,
+                    (d) => d.isActive && d.missionId === draftMissionId,
                   );
 
                   return (
@@ -719,16 +708,14 @@ export function AdminManagementPage({ onManageDepartmentForms, onNavigate }: { o
                         <select
                           aria-label={`Assign mission for ${u.displayName}`}
                           value={draftMissionId}
-                          onChange={(e) =>
-                            setPendingMissionDrafts((prev) => ({
-                              ...prev,
-                              [u.uid]: e.target.value,
-                            }))
-                          }
+                          onChange={(e) => {
+                            setPendingMissionDrafts((prev) => ({ ...prev, [u.uid]: e.target.value }));
+                            setPendingDistrictDrafts((prev) => ({ ...prev, [u.uid]: '' }));
+                          }}
                           className="px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
                         >
                           <option value="">Select Mission...</option>
-                          {missions.map((m) => (
+                          {missions.filter(m => m.isActive && (capabilities.canManageMissions || m.id === profile?.missionId)).map((m) => (
                             <option key={m.id} value={m.id}>
                               {m.name} ({m.code})
                             </option>
@@ -746,7 +733,7 @@ export function AdminManagementPage({ onManageDepartmentForms, onNavigate }: { o
                           }
                           className="px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
                         >
-                          <option value="">Assign District (Optional)</option>
+                          <option value="">{['user', 'district_pastor', 'church_treasurer'].includes(draftRole) ? 'Select District...' : 'District (Optional for mission staff)'}</option>
                           {missionDistricts.map((d) => (
                             <option key={d.id} value={d.id}>
                               {d.name}

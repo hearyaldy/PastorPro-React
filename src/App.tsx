@@ -131,7 +131,7 @@ function WorkspaceRouter() {
             Signed in as <span className="font-medium text-[var(--text-primary)]">{profile.displayName}</span> ({profile.email}). A Mission or Super Administrator must approve your login before you can enter the reporting workspace.
           </p>
           <div className="p-4 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-xs text-[var(--text-secondary)]">
-            Once an administrator approves your account in the Admin Console, this screen will unlock automatically.
+            An administrator will assign your mission and district when approving your account. This screen will unlock automatically after approval; you can also sign in again later.
           </div>
           <a href={appPath('account-deletion')} className="text-xs underline">Privacy and account deletion</a>
           <div className="flex justify-end">
@@ -186,7 +186,7 @@ function WorkspaceRouter() {
     profile.userRole === 'admin' ||
     Boolean(profile.isAdmin);
 
-  if (!bypassOnboarding && !profile.onboardingCompleted) {
+  if (!bypassOnboarding && !profile.missionId) {
     return <OnboardingWizard />;
   }
 

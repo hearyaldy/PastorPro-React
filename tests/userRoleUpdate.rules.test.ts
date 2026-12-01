@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { accountApprovalUpdates } from '../src/lib/accountApproval';
 import { readUserProfile, writeUserUpdates } from '../src/lib/userProfiles';
 import { after, before, beforeEach, test } from 'node:test';
 import { readFileSync } from 'node:fs';
@@ -121,4 +122,61 @@ test('optional field optimizations retain null, type and length restrictions', a
     await env.withSecurityRulesDisabled(context => setDoc(doc(context.firestore(), 'users', id), { ...base, ...invalid[index] }));
     await assertFails(updateDoc(doc(db('super'), 'users', id), { userRole: 'districtPastor', updatedAt: serverTimestamp() }));
   }
+});
+
+const flutterPending = { email: 'new@example.com', displayName: 'New Google User', userRole: 'user', role: 'user', roleTitle: 'User', level: 1, isAdmin: false, isPremium: false, isActive: false, isApproved: false, approvalStatus: 'pending', mission: '', onboardingCompleted: false, createdAt: Timestamp.fromMillis(1000), updatedAt: Timestamp.fromMillis(1000) };
+async function seedApproval() {
+  await env.withSecurityRulesDisabled(async context => {
+    await setDoc(doc(context.firestore(), 'users/new-google'), flutterPending);
+    await setDoc(doc(context.firestore(), 'users/manager'), { ...base, userRole: 'missionAdmin', mission: 'a', missionId: 'a' });
+    await setDoc(doc(context.firestore(), 'users/other-manager'), { ...base, userRole: 'missionAdmin', mission: 'b', missionId: 'b' });
+  });
+}
+const approved = () => ({ ...writeUserUpdates({ approvalStatus: 'approved', isActive: true, missionId: 'a', districtId: 'd', regionId: 'r', onboardingCompleted: true }), approvedBy: 'manager', approvedAt: serverTimestamp(), updatedAt: serverTimestamp() });
+
+test('mission admin claims and approves a Flutter Google registration; another mission cannot reclaim it', async () => {
+  await seedApproval();
+  await assertSucceeds(updateDoc(doc(db('manager'), 'users/new-google'), approved()));
+  const saved = (await getDoc(doc(db('manager'), 'users/new-google'))).data()!;
+  assert.equal(saved.isApproved, true);
+  assert.equal(saved.onboardingCompleted, true);
+  assert.equal(saved.mission, 'a');
+  assert.equal(saved.district, 'd');
+  assert.ok(saved.approvedAt instanceof Timestamp);
+  await assertFails(updateDoc(doc(db('other-manager'), 'users/new-google'), { ...approved(), mission: 'b', missionId: 'b' }));
+});
+
+test('mission admin can reject an unclaimed request without making it active or changing its role', async () => {
+  await seedApproval();
+  const rejection = { isActive: false, isApproved: false, approvalStatus: 'rejected', rejectedBy: 'manager', rejectedAt: serverTimestamp(), updatedAt: serverTimestamp() };
+  await assertFails(updateDoc(doc(db('manager'), 'users/new-google'), { ...rejection, userRole: 'districtPastor' }));
+  await assertSucceeds(updateDoc(doc(db('manager'), 'users/new-google'), rejection));
+});
+
+test('pending user cannot self-approve, assign a privileged role, or claim a mission', async () => {
+  await seedApproval();
+  for (const patch of [approved(), { userRole: 'missionAdmin', updatedAt: serverTimestamp() }, { mission: 'a', missionId: 'a', updatedAt: serverTimestamp() }]) {
+    await assertFails(updateDoc(doc(db('new-google'), 'users/new-google'), patch));
+  }
+});
+
+test('claiming an unclaimed request into another mission or a global role is denied', async () => {
+  await seedApproval();
+  for (const patch of [{ ...approved(), mission: 'b', missionId: 'b' }, { ...approved(), userRole: 'admin' }, { ...approved(), userRole: 'missionAdmin' }, { ...approved(), isApproved: false }]) {
+    await assertFails(updateDoc(doc(db('manager'), 'users/new-google'), patch));
+  }
+});
+
+
+test('the complete React approval payload with Flutter aliases and metadata stays within the rules budget', async () => {
+  await seedApproval();
+  const actor = readUserProfile('manager', { ...base, userRole: 'missionAdmin', mission: 'a' });
+  const target = readUserProfile('new-google', flutterPending);
+  const updates = accountApprovalUpdates(actor, target, 'user',
+    { id: 'a', name: 'Mission A', code: 'A', isActive: true },
+    { id: 'd', name: 'District', missionId: 'a', regionId: 'r', isActive: true },
+    { id: 'r', name: 'Region', missionId: 'a', isActive: true });
+  await assertSucceeds(updateDoc(doc(db('manager'), 'users/new-google'), {
+    ...writeUserUpdates(updates, target), approvedAt: serverTimestamp(), updatedAt: serverTimestamp(),
+  }));
 });

@@ -7,7 +7,7 @@ type DirectorySnapshot = Pick<QuerySnapshot<DocumentData>, 'docs'>;
 type DirectoryError = Error & { code: string };
 
 /** Merge only server-authorized mission/missionId queries; never broaden scope. */
-export function listenUserDirectory(db: Firestore, profile: UserProfile, next: (snapshot: DirectorySnapshot) => void, error: (error: DirectoryError) => void): () => void {
+export function listenUserDirectory(db: Firestore, profile: UserProfile, next: (snapshot: DirectorySnapshot) => void, error: (error: DirectoryError) => void, options: { includeUnclaimedPending?: boolean } = {}): () => void {
   if (!getCapabilities(profile).canManageUsers) {
     error(Object.assign(new Error('User directory access requires an active approved administrator account.'), { code: 'permission-denied' }));
     return () => {};
@@ -17,16 +17,19 @@ export function listenUserDirectory(db: Firestore, profile: UserProfile, next: (
     error(Object.assign(new Error('Your account has no mission assignment. Ask an administrator to check it.'), { code: 'failed-precondition' }));
     return () => {};
   }
+  const sources = global ? [query(collection(db, 'users'))] : [
+    ...['mission', 'missionId'].map(field => query(collection(db, 'users'), where(field, '==', profile.missionId))),
+    ...(options.includeUnclaimedPending ? [query(collection(db, 'users'), where('mission', '==', ''), where('approvalStatus', '==', 'pending'))] : []),
+  ];
   let disposed = false;
   let failed = false;
-  const slots: { state: 'pending' | 'authorized' | 'denied'; docs: DirectorySnapshot['docs'] }[] = Array.from({ length: global ? 1 : 2 }, () => ({ state: 'pending', docs: [] }));
+  const slots: { state: 'pending' | 'authorized' | 'denied'; docs: DirectorySnapshot['docs'] }[] = Array.from({ length: sources.length }, () => ({ state: 'pending', docs: [] }));
   const emit = () => {
     if (disposed || failed || slots.some(slot => slot.state === 'pending')) return;
-    const unique = new Map(slots.flatMap(slot => slot.docs).filter(item => global || readUserProfile(item.id, item.data()).missionId === profile.missionId).map(item => [item.id, item]));
+    const unique = new Map(slots.flatMap(slot => slot.docs).filter(item => global || readUserProfile(item.id, item.data()).missionId === profile.missionId || (options.includeUnclaimedPending && !readUserProfile(item.id, item.data()).missionId && item.data().approvalStatus === 'pending')).map(item => [item.id, item]));
     next({ docs: [...unique.values()] });
   };
-  const stops = (global ? [null] : ['mission', 'missionId']).map((field, index) => {
-    const scoped = field ? query(collection(db, 'users'), where(field, '==', profile.missionId)) : query(collection(db, 'users'));
+  const stops = sources.map((scoped, index) => {
     return onSnapshot(scoped, { includeMetadataChanges: true }, snapshot => {
       if (disposed || failed) return;
       // Cached records are not evidence that this query is authorized.
@@ -37,7 +40,7 @@ export function listenUserDirectory(db: Firestore, profile: UserProfile, next: (
       if (disposed || failed) return;
       const wasAuthorized = slots[index].state === 'authorized';
       slots[index] = { state: 'denied', docs: [] };
-      if (failure.code !== 'permission-denied' || wasAuthorized || slots.every(slot => slot.state === 'denied')) {
+      if (failure.code !== 'permission-denied' || (options.includeUnclaimedPending && index === 2) || wasAuthorized || slots.every(slot => slot.state === 'denied')) {
         failed = true;
         error(failure);
       } else emit();

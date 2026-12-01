@@ -1,3 +1,4 @@
+import { activityQuery, canReviewActivities } from '../lib/activityReview';
 import { useHierarchyLabels } from '../hooks/useHierarchyLabels';
 import { StatisticsCards } from '../components/StatisticsCards';
 import { ReportPreview } from '../components/ReportPreview';
@@ -9,12 +10,12 @@ import {
   setDoc,
   collection,
   deleteDoc,
+  deleteField,
+  writeBatch,
   doc,
   onSnapshot,
-  query,
   serverTimestamp,
   updateDoc,
-  where,
 } from 'firebase/firestore';
 import { Download, Edit3, Plus, Printer, Search, Trash2, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
@@ -46,6 +47,11 @@ export function ActivitiesPage() {
   const { churches } = useMission();
   const { notify } = useToast();
 
+  const [reviewMode, setReviewMode] = useState(profile?.userRole === 'ministerial_secretary');
+  const [pastorFilter, setPastorFilter] = useState('');
+  const [loadError, setLoadError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const reviewing = !!profile && canReviewActivities(profile) && reviewMode;
   const [activities, setActivities] = useState<PastoralActivity[]>([]);
   const [loading, setLoading] = useState(true);
   const [preview, setPreview] = useState<PrintableReport | null>(null);
@@ -70,10 +76,9 @@ export function ActivitiesPage() {
   useEffect(() => {
     if (!profile) return;
     setLoading(true);
-    const q = query(
-      collection(db, 'activities'),
-      where('userId', '==', profile.uid),
-    );
+    setActivities([]);
+    setLoadError('');
+    const q = activityQuery(db, profile, reviewing);
     const unsub = onSnapshot(
       q,
       (snap) => {
@@ -85,19 +90,22 @@ export function ActivitiesPage() {
       },
       (err) => {
         setLoading(false);
-        reportListenerError(err, OperationType.LIST, 'activities');
+        setActivities([]);
+        setLoadError(reportListenerError(err, OperationType.LIST, 'activities'));
       },
     );
     return () => unsub();
-  }, [profile]);
+  }, [profile, reviewing]);
 
   const filtered = useMemo(() => {
     return activities.filter((a) => {
       if (period && !a.date.startsWith(period)) return false;
+      if (reviewing && pastorFilter && a.userId !== pastorFilter) return false;
       if (categoryFilter !== 'all' && a.category !== categoryFilter) return false;
       if (searchTerm.trim()) {
         const s = searchTerm.toLowerCase();
         return (
+          (a.pastorName || '').toLowerCase().includes(s) ||
           a.title.toLowerCase().includes(s) ||
           (a.churchName || '').toLowerCase().includes(s) ||
           (a.location || '').toLowerCase().includes(s) ||
@@ -106,7 +114,7 @@ export function ActivitiesPage() {
       }
       return true;
     });
-  }, [activities, categoryFilter, searchTerm, period]);
+  }, [activities, categoryFilter, searchTerm, period, reviewing, pastorFilter]);
 
   const openCreate = () => {
     setEditingId(null);
@@ -138,12 +146,14 @@ export function ActivitiesPage() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!profile || !title.trim()) return;
+    if (!profile || !title.trim() || reviewing) return;
     setSaving(true);
     const selectedChurch = churches.find((c) => c.id === churchId);
     const missionId = profile.missionId || selectedChurch?.missionId || '';
     const activityRef = editingId ? doc(db, 'activities', editingId) : doc(collection(db, 'activities'));
     const previous = activities.find((activity) => activity.id === editingId);
+
+    if (previous?.status === 'submitted') { setSaving(false); notify('Return this activity to draft before editing it.', 'error'); return; }
 
     const payload = {
       ...writeActivity({
@@ -169,6 +179,7 @@ export function ActivitiesPage() {
       } else {
         await setDoc(activityRef, {
           ...payload,
+          status: 'draft',
           createdAt: serverTimestamp(),
         });
         notify('Pastoral activity logged.', 'success');
@@ -194,8 +205,51 @@ export function ActivitiesPage() {
     }
   };
 
+  const monthDrafts = activities.filter(a => a.userId === profile?.uid && a.status !== 'submitted' && period && a.date.startsWith(period));
+  const pastors = [...new Map(activities.map(a => [a.userId, a.pastorName || 'Pastor name unavailable'])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
+
+  const submitMonth = async () => {
+    if (!profile || reviewing || !period || !monthDrafts.length || submitting) return;
+    if (!profile.missionId) { notify('Ask an administrator to assign your mission before submitting.', 'error'); return; }
+    if (monthDrafts.length > 500) { notify('This month exceeds the submission limit. Contact an administrator.', 'error'); return; }
+    setSubmitting(true);
+    try {
+      const batch = writeBatch(db);
+      for (const activity of monthDrafts) batch.update(doc(db, 'activities', activity.id), {
+        status: 'submitted', missionId: profile.missionId, pastorName: profile.displayName,
+        submittedAt: serverTimestamp(), updatedAt: serverTimestamp(),
+      });
+      await batch.commit();
+      notify('Monthly activities submitted for Ministerial Secretary review.', 'success');
+    } catch (error) { reportOperationError(error, OperationType.UPDATE, 'activities'); }
+    finally { setSubmitting(false); }
+  };
+
+  const returnToDraft = async (activity: PastoralActivity) => {
+    if (reviewing || activity.userId !== profile?.uid) return;
+    try {
+      await updateDoc(doc(db, 'activities', activity.id), { status: 'draft', submittedAt: deleteField(), updatedAt: serverTimestamp() });
+      notify('Activity returned to draft. Submit the month again after editing.', 'success');
+    } catch (error) { reportOperationError(error, OperationType.UPDATE, `activities/${activity.id}`); }
+  };
+
+  const previewReport = () => {
+    if (!profile) return;
+    const report = activityDocument(filtered, labels.withNames(profile), period ? `${MONTHS[Number(period.slice(5)) - 1]} ${period.slice(0, 4)}` : 'All Periods', kmRate);
+    if (reviewing) {
+      report.title = 'Submitted Pastor Activity Reports';
+      report.metadata = [['Reviewed by', profile.displayName], ...(report.metadata || []).slice(1)];
+      report.sections[0].columns?.unshift('Pastor');
+      report.sections[0].rows?.forEach((row, index) => row.unshift(filtered[index].pastorName || 'Pastor name unavailable'));
+      report.sections[0].totals?.unshift('');
+    }
+    setPreview(report);
+  };
+
   const handleExport = (type: 'csv' | 'xlsx') => {
     const rows = filtered.map((a) => ({
+      ...(reviewing ? { Pastor: a.pastorName || 'Pastor name unavailable' } : {}),
+      Status: a.status || 'draft',
       Date: a.date,
       Title: a.title,
       Category: a.category,
@@ -224,6 +278,15 @@ export function ActivitiesPage() {
 
   return (
     <div className="space-y-6">
+      {profile?.userRole === 'ministerial_secretary' && <div className="flex flex-wrap items-center gap-3">
+        <label>View <select aria-label="Activity view" value={reviewing ? 'review' : 'own'} onChange={e => { setReviewMode(e.target.value === 'review'); setPastorFilter(''); }} className="p-2 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)]">
+          <option value="own">My Activities</option>
+          {canReviewActivities(profile) && <option value="review">Submitted Pastor Reports</option>}
+        </select></label>
+        {!profile.missionId && <p className="text-sm">Ask an administrator to assign your mission to view submitted pastor reports.</p>}
+      </div>}
+      <p className="text-sm text-[var(--text-secondary)]">{reviewing ? 'Read-only reports explicitly submitted by pastors in your mission. Drafts are private.' : 'Saved activities stay private. Select a month and submit it for Ministerial Secretary review. Return submitted activities to draft before editing.'}</p>
+      {loadError && <p role="alert" className="text-sm text-red-600">{loadError}</p>}
       {/* Toolbar */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 no-print">
         <div className="flex flex-wrap items-center gap-3">
@@ -272,20 +335,21 @@ export function ActivitiesPage() {
           </button>
           <button
             type="button"
-            onClick={() => profile && setPreview(activityDocument(filtered, labels.withNames(profile), period ? `${MONTHS[Number(period.slice(5)) - 1]} ${period.slice(0, 4)}` : 'All Periods', kmRate))}
+            onClick={previewReport}
             className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] whitespace-nowrap"
           >
             <Printer className="w-3.5 h-3.5" />
             <span>Preview / Print PDF</span>
           </button>
-          <button
+          {!reviewing && <button
             type="button"
             onClick={openCreate}
             className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-lg bg-[var(--accent-primary)] text-white hover:bg-[var(--accent-hover)] whitespace-nowrap"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Log Activity</span>
-          </button>
+          </button>}
+          {!reviewing && <button onClick={submitMonth} disabled={submitting || !period || !monthDrafts.length} className="px-4 py-2 text-xs rounded-lg border border-[var(--border-hairline)] disabled:opacity-50">{submitting ? 'Submitting…' : 'Submit Month for Review'}</button>}
         </div>
       </div>
 
@@ -294,6 +358,7 @@ export function ActivitiesPage() {
         <button onClick={() => setPeriod('')} className="p-2 underline">All Months</button>
         <label>Rate (RM / km)<input aria-label="Mileage rate" type="number" min={0} step="0.01" value={kmRate} onChange={e => { const rate = Math.max(0, Number(e.target.value) || 0); setKmRate(rate); try { localStorage.setItem('pastor_report_km_rate', String(rate)); } catch {} }} className="block w-28 mt-1 p-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)]" /></label>
       </div>
+      {reviewing && <label className="block text-sm">Pastor <select aria-label="Filter pastor" value={pastorFilter} onChange={e => setPastorFilter(e.target.value)} className="p-2 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)]"><option value="">All Pastors</option>{pastors.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>}
       <StatisticsCards featured items={[
         { label: 'Total Activities', value: mileageStats.count, icon: 'activity' },
         { label: 'Total Distance', value: `${mileageStats.distance.toFixed(1)} km`, icon: 'distance' },
@@ -311,21 +376,22 @@ export function ActivitiesPage() {
           <div className="p-10 text-center space-y-3">
             <div className="text-sm font-medium">No activities match your current filter</div>
             <p className="text-xs text-[var(--text-secondary)]">
-              Log pastoral visits, evangelism contacts, or board meetings to build your monthly record.
+              {reviewing ? 'Submitted reports will appear here when pastors submit their activities for review.' : 'Log pastoral visits, evangelism contacts, or board meetings to build your monthly record.'}
             </p>
-            <button
+            {!reviewing && <button
               type="button"
               onClick={openCreate}
               className="px-4 py-2 text-xs font-medium rounded-lg bg-[var(--accent-primary)] text-white"
             >
               Log Activity
-            </button>
+            </button>}
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-sm">
               <thead>
                 <tr className="border-b border-[var(--border-hairline)] text-xs text-[var(--text-muted)]">
+                  {reviewing && <th className="py-3 px-4 font-medium">Pastor</th>}
                   <th className="py-3 px-4 font-medium">Date</th>
                   <th className="py-3 px-4 font-medium">Title & Notes</th>
                   <th className="py-3 px-4 font-medium">Category</th>
@@ -333,7 +399,7 @@ export function ActivitiesPage() {
                   <th className="py-3 px-4 font-medium text-right">Mileage</th>
                   <th className="py-3 px-4 font-medium text-right">Duration</th>
                   <th className="py-3 px-4 font-medium text-right">Reach</th>
-                  <th className="py-3 px-4 font-medium text-right no-print">Actions</th>
+                  {!reviewing && <th className="py-3 px-4 font-medium text-right no-print">Actions</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border-hairline)]">
@@ -342,11 +408,13 @@ export function ActivitiesPage() {
                     key={act.id}
                     className="hover:bg-[var(--bg-subtle)]/60 transition-colors"
                   >
+                    {reviewing && <td className="py-3 px-4 text-xs">{act.pastorName || 'Pastor name unavailable'}</td>}
                     <td className="py-3 px-4 text-xs font-mono-tabular whitespace-nowrap text-[var(--text-secondary)]">
                       {formatIsoDate(act.date)}
                     </td>
                     <td className="py-3 px-4 max-w-xs">
                       <div className="font-medium text-[var(--text-primary)]">{act.title}</div>
+                      {!reviewing && <span className="text-xs text-[var(--text-muted)]">{act.status === 'submitted' ? 'Submitted for review' : 'Draft'}</span>}
                       {act.notes && (
                         <div className="text-xs text-[var(--text-muted)] truncate mt-0.5">
                           {act.notes}
@@ -368,8 +436,8 @@ export function ActivitiesPage() {
                     <td className="py-3 px-4 text-xs font-mono-tabular text-right whitespace-nowrap">
                       {act.participants ?? 0}
                     </td>
-                    <td className="py-3 px-4 text-right whitespace-nowrap no-print">
-                      <div className="inline-flex items-center gap-1">
+                    {!reviewing && <td className="py-3 px-4 text-right whitespace-nowrap no-print">
+                      {act.status === 'submitted' ? <button type="button" onClick={() => returnToDraft(act)} className="text-xs underline">Return to Draft</button> : <div className="inline-flex items-center gap-1">
                         <button
                           type="button"
                           onClick={() => openEdit(act)}
@@ -386,8 +454,8 @@ export function ActivitiesPage() {
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
-                      </div>
-                    </td>
+                      </div>}
+                    </td>}
                   </tr>
                 ))}
               </tbody>

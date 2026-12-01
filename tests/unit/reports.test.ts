@@ -104,3 +104,11 @@ test('Flutter church and staff names remain visible to mission statistics', () =
   assert.equal(staff.fullName, 'Pastor A'); assert.equal(staff.position, 'Pastor');
   assert.equal(staff.missionId, 'sam'); assert.equal(staff.districtId, 'kiulu');
 });
+
+test('legacy and saved activity records remain drafts until explicitly submitted', () => {
+  assert.equal(readActivity('legacy', { activities: 'Visit' }).status, 'draft');
+  assert.equal(readActivity('draft', { activities: 'Visit', status: 'draft' }).status, 'draft');
+  const submitted = readActivity('submitted', { activities: 'Visit', status: 'submitted', pastorName: 'Pastor A' });
+  assert.equal(submitted.status, 'submitted');
+  assert.equal(submitted.pastorName, 'Pastor A');
+});

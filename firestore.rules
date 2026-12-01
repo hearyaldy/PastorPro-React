@@ -135,7 +135,11 @@ service cloud.firestore {
     }
 
     function canManageUser(data) {
-      return isAdmin() || isMissionAdminFor(userMission(data));
+      return isAdmin() || isMissionAdminFor(userMission(data)) || (
+        isActiveUser() && hasRole(callerDoc(), ['mission_admin', 'missionAdmin', 'missionPresident']) &&
+        data.get('mission', '') == '' && data.get('missionId', '') == '' &&
+        data.get('approvalStatus', '') == 'pending'
+      );
     }
 
     function canUpdateOwnProfile(oldData, newData) {
@@ -170,7 +174,15 @@ service cloud.firestore {
            !(oldRole in globalRoles) && !(newRole in globalRoles) &&
            !(oldRole in missionRoles) && !(newRole in missionRoles) &&
            actorMission != '' &&
-           userMission(oldData) == actorMission && userMission(newData) == actorMission)
+           ((userMission(oldData) == actorMission && userMission(newData) == actorMission) || (
+             oldData.get('mission', '') == '' && oldData.get('missionId', '') == '' &&
+             oldData.get('approvalStatus', '') == 'pending' && oldRole == 'user' && (
+               (userMission(newData) == actorMission && newData.get('mission', '') == actorMission &&
+                newData.get('approvalStatus', '') == 'approved' && newData.get('isApproved', false) && newData.isActive) ||
+               (userMission(newData) == '' && newData.get('mission', '') == '' && newRole == 'user' &&
+                newData.get('approvalStatus', '') == 'rejected' && !newData.get('isApproved', true) && !newData.isActive)
+             )
+           )))
         )
       );
     }
@@ -199,54 +211,65 @@ service cloud.firestore {
     // -------------------------------------------------------------------------
     // Entity Validation Blueprints (Pillar 2)
     // -------------------------------------------------------------------------
+    function boundedUserString(value, maxLen) {
+      return value is string && value.size() <= maxLen;
+    }
+
+    function nullableUserString(value, maxLen) {
+      return value == null || (value is string && value.size() <= maxLen);
+    }
+
     function isValidUser(data) {
       return data.keys().hasAll(['email', 'displayName', 'userRole', 'onboardingCompleted']) &&
         data.keys().hasOnly([
           'uid', 'email', 'displayName', 'photoURL', 'phone', 'userRole', 'role', 'roleTitle',
           'isAdmin', 'isEditor', 'isMissionAdmin', 'isChurchTreasurer', 'level', 'unionId', 'unionName', 'missionId', 'mission', 'missionName',
           'regionId', 'region', 'regionName', 'districtId', 'district', 'districtName', 'churchId', 'churchName', 'churchIds',
-          'isPremium', 'isActive', 'isApproved', 'approvalStatus', 'approvedBy', 'approvalNote',
+          'isPremium', 'isActive', 'isApproved', 'approvalStatus', 'approvedBy', 'approvedAt', 'rejectedBy', 'rejectedAt', 'approvalNote',
           'onboardingCompleted', 'createdAt', 'updatedAt', 'deletionPending'
         ]) &&
         (!('uid' in data) || isValidId(data.uid)) &&
         data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
-        validOptStr(data, 'photoURL', 500) &&
-        validOptStr(data, 'phone', 40) &&
+        boundedUserString(data.get('photoURL', ''), 500) &&
+        boundedUserString(data.get('phone', ''), 40) &&
         data.userRole in ['super_admin', 'superAdmin', 'admin', 'union_maum', 'unionMAUM', 'unionmaum', 'mission_admin', 'missionAdmin', 'missionPresident', 'ministerial_secretary', 'ministerialSecretary', 'director', 'officer', 'editor', 'district_pastor', 'districtPastor', 'church_treasurer', 'churchTreasurer', 'user'] &&
-        validOptStr(data, 'role', 64) &&
-        nullableOptStr(data, 'roleTitle', 80) &&
-        validOptBool(data, 'isAdmin') &&
+        boundedUserString(data.get('role', ''), 64) &&
+        nullableUserString(data.get('roleTitle', null), 80) &&
+        (data.get('isAdmin', false) is bool) &&
         validOptInt(data, 'level', 1, 5) &&
         // nullableOptStr (not validOptStr) on every assignment Id/Name field:
         // legacy Flutter-origin user docs can carry an explicit null here
         // (see SYNC_DATA_CONTRACT.md). Rejecting that would block updating
         // ANY field on such a doc, including a super_admin's own role change,
         // since allow update revalidates the whole merged document, not the diff.
-        nullableOptStr(data, 'unionId', 128) &&
-        nullableOptStr(data, 'unionName', 120) &&
-        nullableOptStr(data, 'missionId', 128) &&
-        nullableOptStr(data, 'mission', 128) &&
-        nullableOptStr(data, 'missionName', 120) &&
-        nullableOptStr(data, 'regionId', 128) &&
-        nullableOptStr(data, 'region', 128) &&
-        nullableOptStr(data, 'regionName', 120) &&
-        nullableOptStr(data, 'districtId', 128) &&
-        nullableOptStr(data, 'district', 128) &&
-        nullableOptStr(data, 'districtName', 120) &&
-        nullableOptStr(data, 'churchId', 128) &&
-        nullableOptStr(data, 'churchName', 120) &&
+        nullableUserString(data.get('unionId', null), 128) &&
+        nullableUserString(data.get('unionName', null), 120) &&
+        nullableUserString(data.get('missionId', null), 128) &&
+        nullableUserString(data.get('mission', null), 128) &&
+        nullableUserString(data.get('missionName', null), 120) &&
+        nullableUserString(data.get('regionId', null), 128) &&
+        nullableUserString(data.get('region', null), 128) &&
+        nullableUserString(data.get('regionName', null), 120) &&
+        nullableUserString(data.get('districtId', null), 128) &&
+        nullableUserString(data.get('district', null), 128) &&
+        nullableUserString(data.get('districtName', null), 120) &&
+        nullableUserString(data.get('churchId', null), 128) &&
+        nullableUserString(data.get('churchName', null), 120) &&
         (!('churchIds' in data) || data.churchIds is list) &&
-        validOptBool(data, 'isPremium') &&
-        validOptBool(data, 'isActive') &&
-        validOptBool(data, 'isApproved') &&
+        (data.get('isPremium', false) is bool) &&
+        (data.get('isActive', false) is bool) &&
+        (data.get('isApproved', false) is bool) &&
         (!('approvalStatus' in data) || data.approvalStatus in ['pending', 'approved', 'rejected']) &&
-        validOptStr(data, 'approvedBy', 128) &&
-        validOptStr(data, 'approvalNote', 300) &&
+        boundedUserString(data.get('approvedBy', ''), 128) &&
+        (data.get('approvedAt', request.time) is timestamp) &&
+        boundedUserString(data.get('rejectedBy', ''), 128) &&
+        (data.get('rejectedAt', request.time) is timestamp) &&
+        boundedUserString(data.get('approvalNote', ''), 300) &&
         data.onboardingCompleted is bool &&
-        (!('createdAt' in data) || data.createdAt is timestamp) &&
-        (!('updatedAt' in data) || data.updatedAt is timestamp) &&
-        validOptBool(data, 'deletionPending');
+        (data.get('createdAt', request.time) is timestamp) &&
+        (data.get('updatedAt', request.time) is timestamp) &&
+        (data.get('deletionPending', false) is bool);
     }
 
     function isValidUnion(data) {
@@ -531,7 +554,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'id', 'userId', 'missionId', 'districtId', 'churchId', 'churchName',
           'activities', 'mileage', 'note', 'title', 'category', 'date', 'durationMinutes',
-          'participants', 'location', 'notes', 'createdAt', 'updatedAt'
+          'participants', 'location', 'notes', 'createdAt', 'updatedAt', 'status', 'submittedAt', 'pastorName'
         ]) &&
         isValidId(data.userId) &&
         validOptStr(data, 'id', 128) && validOptStr(data, 'missionId', 128) &&
@@ -545,7 +568,10 @@ service cloud.firestore {
         validOptInt(data, 'durationMinutes', 0, 10080) && validOptInt(data, 'participants', 0, 50000) &&
         (!('location' in data) || data.location == null || (data.location is string && data.location.size() <= 160)) &&
         validOptStr(data, 'note', 2000) && validOptStr(data, 'notes', 2000) &&
-        data.createdAt is timestamp && data.updatedAt is timestamp;
+        data.createdAt is timestamp && data.updatedAt is timestamp &&
+        data.get('status', 'draft') in ['draft', 'submitted'] &&
+        validOptStr(data, 'pastorName', 120) &&
+        (!('submittedAt' in data) || data.submittedAt is timestamp);
     }
 
     function isValidAppointment(data) {
@@ -1445,21 +1471,42 @@ service cloud.firestore {
       );
     }
 
+    function validActivitySubmission(oldData, newData) {
+      return (oldData.get('status', 'draft') != 'submitted' || (
+        newData.get('status', 'draft') == 'draft' &&
+        newData.diff(oldData).affectedKeys().hasOnly(['status', 'submittedAt', 'updatedAt'])
+      )) && (
+        newData.get('status', 'draft') == 'submitted' ? (
+          newData.userId == request.auth.uid &&
+          newData.get('missionId', '') != '' &&
+          newData.missionId == userMission(get(/databases/$(database)/documents/users/$(newData.userId)).data) &&
+          newData.pastorName == get(/databases/$(database)/documents/users/$(newData.userId)).data.displayName &&
+          newData.submittedAt == request.time
+        ) : !('submittedAt' in newData)
+      );
+    }
+
     // Pastoral Activities
     match /activities/{activityId} {
+      allow read: if isActiveUser() &&
+        hasRole(callerDoc(), ['ministerial_secretary', 'ministerialSecretary']) &&
+        callerMissionId() != '' && resource.data.get('missionId', '') == callerMissionId() &&
+        resource.data.get('status', 'draft') == 'submitted';
       allow read: if isUnionReaderFor(resource.data.get('missionId', resource.data.get('mission', '')));
       allow get: if !isUnionObserver() && isValidId(activityId) && isActiveUser() && (existing().userId == request.auth.uid || isAdmin());
       allow list: if !isUnionObserver() && isActiveUser() && (existing().userId == request.auth.uid || isAdmin());
       allow create: if isValidId(activityId) && isActiveWriter() &&
         isValidActivity(incoming()) &&
         incoming().userId == request.auth.uid &&
+        incoming().get('status', 'draft') == 'draft' && !('submittedAt' in incoming()) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
       allow update: if isValidId(activityId) && isActiveWriter() &&
         isValidActivity(incoming()) &&
         incoming().userId == existing().userId &&
         incoming().createdAt == existing().createdAt &&
-        incoming().updatedAt == request.time && (
+        incoming().updatedAt == request.time &&
+        validActivitySubmission(existing(), incoming()) && (
           existing().userId == request.auth.uid || isAdmin()
         );
       allow delete: if isValidId(activityId) && isActiveWriter() && (

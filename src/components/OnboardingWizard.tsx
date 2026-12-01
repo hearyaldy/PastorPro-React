@@ -9,7 +9,7 @@ import { ROLE_META } from '../types';
 import { useToast } from './Toast';
 
 export function OnboardingWizard() {
-  const { profile, updateOwnProfile, bypassOnboarding, signOut } = useAuth();
+  const { profile, updateOwnProfile, signOut } = useAuth();
   const { missions, regions, districts, churches, loadingHierarchy } = useMission();
   const { notify } = useToast();
 
@@ -100,16 +100,6 @@ export function OnboardingWizard() {
     }
   };
 
-  const handleBypassOnboarding = async () => {
-    setSaving(true);
-    try {
-      await bypassOnboarding();
-      notify('Onboarding skipped. You can complete your assignment anytime in My Profile.', 'info');
-    } finally {
-      setSaving(false);
-    }
-  };
-
   const handleLocationRequest = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!profile || !reqChurch.trim()) return;
@@ -157,14 +147,6 @@ export function OnboardingWizard() {
             </h1>
           </div>
           <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={handleBypassOnboarding}
-              disabled={saving}
-              className="px-3 py-1.5 text-xs font-medium rounded-lg border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] whitespace-nowrap shrink-0"
-            >
-              Skip for now
-            </button>
             <button
               type="button"
               onClick={signOut}
@@ -230,14 +212,6 @@ export function OnboardingWizard() {
                 </div>
               </div>
               <div className="flex items-center justify-between gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={handleBypassOnboarding}
-                  disabled={saving}
-                  className="px-4 py-2 text-xs font-medium rounded-lg border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] whitespace-nowrap shrink-0"
-                >
-                  Bypass Onboarding
-                </button>
                 <button
                   type="button"
                   onClick={() => setStep(2)}
