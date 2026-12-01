@@ -283,6 +283,38 @@ service cloud.firestore {
         (data.get('deletionPending', false) is bool);
     }
 
+    function isValidUserInvite(data) {
+      return data.keys().hasAll(['email', 'userRole', 'missionId', 'invitedBy', 'invitedAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'email', 'userRole', 'unionId', 'unionName', 'missionId', 'missionName',
+          'districtId', 'districtName', 'regionId', 'regionName',
+          'invitedBy', 'invitedByName', 'invitedAt', 'updatedAt'
+        ]) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.userRole in ['super_admin', 'superAdmin', 'admin', 'union_maum', 'unionMAUM', 'unionmaum', 'mission_admin', 'missionAdmin', 'missionPresident', 'ministerial_secretary', 'ministerialSecretary', 'director', 'officer', 'editor', 'district_pastor', 'districtPastor', 'church_treasurer', 'churchTreasurer', 'user'] &&
+        isValidId(data.missionId) &&
+        boundedUserString(data.get('unionId', ''), 128) &&
+        boundedUserString(data.get('unionName', ''), 120) &&
+        boundedUserString(data.get('missionName', ''), 120) &&
+        boundedUserString(data.get('districtId', ''), 128) &&
+        boundedUserString(data.get('districtName', ''), 120) &&
+        boundedUserString(data.get('regionId', ''), 128) &&
+        boundedUserString(data.get('regionName', ''), 120) &&
+        isValidId(data.invitedBy) &&
+        boundedUserString(data.get('invitedByName', ''), 120) &&
+        data.invitedAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Same admin/mission-admin boundary and role-escalation limits as approving a
+    // pending account (accountApprovalUpdates), applied to creating/editing an invite.
+    function canManageInvite(missionId, role) {
+      let restrictedRoles = ['super_admin', 'superAdmin', 'admin', 'mission_admin', 'missionAdmin', 'missionPresident', 'union_maum', 'unionMAUM', 'unionmaum'];
+      return isActiveUser() && hasRole(callerDoc(), ['super_admin', 'superAdmin', 'admin', 'mission_admin', 'missionAdmin', 'missionPresident']) &&
+        (isAdmin() || (callerMissionId() == missionId && !(role in restrictedRoles))) &&
+        (!(role in ['admin', 'super_admin', 'superAdmin']) || hasRole(callerDoc(), ['super_admin', 'superAdmin']));
+    }
+
     function isValidUnion(data) {
       return data.keys().hasAll(['name', 'code', 'isActive', 'createdAt', 'updatedAt']) &&
         data.keys().hasOnly(['name', 'code', 'country', 'headquarters', 'isActive', 'createdAt', 'updatedAt']) &&
@@ -989,6 +1021,23 @@ service cloud.firestore {
         newData.updatedAt == request.time;
     }
 
+    // A first-time sign-in whose email matches a standing userInvites/{email}
+    // document (src/lib/userInvites.ts) skips the normal pending/unapproved
+    // shape entirely, landing already approved with the invite's mission/role —
+    // Flutter still does the actual account creation (see AGENTS.md: all
+    // registration happens there), this only validates the write matches the
+    // invite exactly.
+    function isInvitedCreate(data) {
+      let invitePath = /databases/$(database)/documents/userInvites/$(request.auth.token.email);
+      return exists(invitePath) &&
+        data.userRole == get(invitePath).data.get('userRole', '') &&
+        data.get('missionId', '') == get(invitePath).data.get('missionId', '') &&
+        data.get('isActive', false) == true &&
+        data.get('isApproved', false) == true &&
+        data.get('approvalStatus', '') == 'approved' &&
+        data.get('onboardingCompleted', false) == true;
+    }
+
     // Users (PII Isolation + Strict Anti-Self-Elevation)
     match /users/{userId} {
       allow read: if isUnionReaderFor(resource.data.get('missionId', resource.data.get('mission', '')));
@@ -1011,12 +1060,40 @@ service cloud.firestore {
             incoming().get('isPremium', false) == false &&
             incoming().isActive == false &&
             incoming().get('approvalStatus', 'pending') == 'pending'
+          ) || (
+            incoming().email == request.auth.token.email &&
+            incoming().get('isAdmin', false) == false &&
+            isInvitedCreate(incoming())
           )
         );
       allow update: if isValidId(userId) && isVerified() &&
         !hasRole(callerDoc(), ['union_maum', 'unionMAUM', 'unionmaum']) &&
         isValidUserUpdate(userId, resource.data, request.resource.data);
       allow delete: if isValidId(userId) && isSuperAdmin() && request.auth.uid != userId;
+    }
+
+    // Email invites (pre-assigned mission/role applied at first sign-in; see
+    // src/lib/userInvites.ts and isInvitedCreate above). Document ID is the
+    // lowercased invited email.
+    match /userInvites/{email} {
+      allow get: if isSignedIn() && (
+        (isVerified() && request.auth.token.email == email) || canManageUser(existing())
+      );
+      allow list: if isSignedIn() && canManageUser(existing());
+      allow create: if isValidUserInvite(incoming()) &&
+        incoming().email == email &&
+        incoming().invitedBy == request.auth.uid &&
+        incoming().invitedAt == request.time &&
+        incoming().updatedAt == request.time &&
+        canManageInvite(incoming().missionId, incoming().userRole);
+      allow update: if isValidUserInvite(incoming()) &&
+        incoming().email == existing().email &&
+        incoming().invitedBy == existing().invitedBy &&
+        incoming().invitedAt == existing().invitedAt &&
+        incoming().updatedAt == request.time &&
+        canManageInvite(existing().missionId, existing().userRole) &&
+        canManageInvite(incoming().missionId, incoming().userRole);
+      allow delete: if canManageUser(existing()) || (isVerified() && request.auth.token.email == email);
     }
 
     // Unions

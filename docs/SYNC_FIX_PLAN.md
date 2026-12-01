@@ -213,6 +213,42 @@ for that phase are verified. Reopen a completed phase if a regression is found.
 
 ## Change log
 
+- 2026-12-01: Implemented the user's requested "add user by email and assign
+  mission" admin feature as a pre-assignment invite, per the user's explicit
+  choice among three presented designs (immediate real account would have
+  required a Blaze-plan Cloud Function; a placeholder directory record
+  wouldn't auto-link). An admin now adds an email + role + mission (+
+  district/region) in React's new "Invite by Email" section
+  (`AdminManagementPage.tsx`, `src/lib/userInvites.ts`); it's stored at
+  `userInvites/{lowercased email}`. Registration itself still only happens in
+  Flutter: the first time that email actually signs in there (Google or
+  email/password), `AuthService._buildNewAccountData` finds the matching
+  invite and creates the account already approved with the invite's mission/
+  role, skipping the pending-approval screen and onboarding entirely, then
+  best-effort deletes the consumed invite. Added matching root `firestore.rules`
+  (`isValidUserInvite`, `canManageInvite`, `isInvitedCreate`, the new
+  `userInvites/{email}` collection, and one new branch on `users/{userId}`'s
+  create rule) — deployed to production. Mirrored the same rules addition
+  into Flutter's local `firestore.rules` for internal consistency (not
+  deployed; React's live ruleset already covers this collection since both
+  clients share one Firebase project). Added a role-name mapping in Flutter
+  (`_roleFromInviteValue`) since the invite stores React's snake_case
+  `UserRole` values while Flutter's enum is camelCase; an unmapped value
+  (React-only `union_maum`) falls back to `UserRole.user`, matching every
+  other existing cross-client role reader.
+  Verification: 108/108 root rules tests (8 new, `tests/userInvites.rules.test.ts`,
+  including a forged-payload rejection and a role/mission-mismatch rejection
+  on the invited-create branch), 68/68 unit tests, TypeScript and production
+  build pass; Dart analysis of the six touched/adjacent Flutter files finds
+  zero new errors/warnings (four pre-existing, unrelated info-level findings
+  in files this change didn't touch); Flutter's own local rules file compiles
+  successfully via `firebase deploy --only firestore:rules --dry-run` (no
+  deploy). Full contract in `SYNC_DATA_CONTRACT.md`'s "Email invites" entry.
+  Not yet verified: a real signed-in invite → Flutter sign-in → claimed round
+  trip. Flutter's source changes are local/uncommitted in `../pastor_report-
+  latest`, same as its other preserved in-progress work; not committed there
+  without being asked.
+
 - 2026-12-01: Deployed `firestore.rules` to production `pastor-report-e4c52`
   (commit `006441e`'s account-approval/activity-review rules, plus one more
   local fix described below). This was requested after confirming the

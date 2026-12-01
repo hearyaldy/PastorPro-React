@@ -1,4 +1,6 @@
 import { accountApprovalUpdates } from '../lib/accountApproval';
+import { buildUserInvite, normalizeInviteEmail, readUserInvite, type UserInvite } from '../lib/userInvites';
+import { isGlobalAdmin } from '../lib/queryScope';
 import { AdminHub } from '../components/admin/AdminHub';
 import { UserDirectoryError } from '../components/admin/UserDirectoryError';
 import { listenUserDirectory } from '../lib/userDirectory';
@@ -19,6 +21,7 @@ import {
   onSnapshot,
   query,
   serverTimestamp,
+  setDoc,
   updateDoc,
   where,
 } from 'firebase/firestore';
@@ -89,6 +92,16 @@ export function AdminManagementPage({ onManageDepartmentForms, onNavigate }: { o
   const [pendingDistrictDrafts, setPendingDistrictDrafts] = useState<Record<string, string>>({});
   const [rejectModalUser, setRejectModalUser] = useState<UserProfile | null>(null);
   const [rejectReason, setRejectReason] = useState('');
+
+  // Invite by email (pre-assigns mission/role; Flutter applies it at first sign-in)
+  const [invites, setInvites] = useState<(UserInvite & { id: string })[]>([]);
+  const [loadingInvites, setLoadingInvites] = useState(true);
+  const [invitesError, setInvitesError] = useState<string | null>(null);
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteRole, setInviteRole] = useState<UserRole>('user');
+  const [inviteMissionId, setInviteMissionId] = useState('');
+  const [inviteDistrictId, setInviteDistrictId] = useState('');
+  const [sendingInvite, setSendingInvite] = useState(false);
 
   // Union form & edit
   const [unionName, setUnionName] = useState('');
@@ -162,6 +175,34 @@ export function AdminManagementPage({ onManageDepartmentForms, onNavigate }: { o
     return () => {
       unsub();
     };
+  }, [profile, capabilities.canManageUsers]);
+
+  useEffect(() => {
+    setInvites([]); setInvitesError(null);
+    if (!profile || !capabilities.canManageUsers) {
+      setLoadingInvites(false);
+      return;
+    }
+    setLoadingInvites(true);
+    const col = collection(db, 'userInvites');
+    const scoped = isGlobalAdmin(profile) ? col : query(col, where('missionId', '==', profile.missionId || ''));
+    const unsub = onSnapshot(
+      scoped,
+      (snap) => {
+        const items = snap.docs
+          .map((d) => ({ id: d.id, ...readUserInvite(d.data()) }))
+          .sort((a, b) => a.email.localeCompare(b.email));
+        setInvites(items);
+        setInvitesError(null);
+        setLoadingInvites(false);
+      },
+      (err) => {
+        setInvites([]);
+        setLoadingInvites(false);
+        setInvitesError(reportListenerError(err, OperationType.LIST, 'userInvites'));
+      },
+    );
+    return () => unsub();
   }, [profile, capabilities.canManageUsers]);
 
   const assignableRoles = useMemo(() => {
@@ -312,6 +353,43 @@ export function AdminManagementPage({ onManageDepartmentForms, onNavigate }: { o
     if (rejected) {
       setRejectModalUser(null);
       setRejectReason('');
+    }
+  };
+
+  // --- INVITE BY EMAIL ---
+  const handleCreateInvite = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!profile) return;
+    setSendingInvite(true);
+    try {
+      const missionId = isGlobalAdmin(profile) ? inviteMissionId : (profile.missionId || '');
+      const mission = missions.find((m) => m.id === missionId);
+      const district = districts.find((d) => d.id === inviteDistrictId);
+      const region = regions.find((r) => r.id === district?.regionId);
+      const payload = buildUserInvite(profile, inviteEmail, inviteRole, mission, district, region);
+      const emailId = payload.email as string;
+      await setDoc(doc(db, 'userInvites', emailId), {
+        ...payload, invitedAt: serverTimestamp(), updatedAt: serverTimestamp(),
+      });
+      await logAdminActivity('CREATE_INVITE', 'userInvites',
+        `Invited ${emailId} as ${ROLE_META[inviteRole].label}`, emailId);
+      notify(`Invite saved for ${emailId}. It applies automatically the first time they sign in.`, 'success');
+      setInviteEmail('');
+      setInviteDistrictId('');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Unable to create this invite.', 'error');
+    } finally {
+      setSendingInvite(false);
+    }
+  };
+
+  const handleCancelInvite = async (invite: UserInvite & { id: string }) => {
+    try {
+      await deleteDoc(doc(db, 'userInvites', invite.id));
+      await logAdminActivity('CANCEL_INVITE', 'userInvites', `Cancelled invite for ${invite.email}`, invite.id);
+      notify('Invite cancelled.', 'success');
+    } catch (err) {
+      reportOperationError(err, OperationType.DELETE, `userInvites/${invite.id}`);
     }
   };
 
@@ -765,6 +843,112 @@ export function AdminManagementPage({ onManageDepartmentForms, onNavigate }: { o
                     </div>
                   );
                 })}
+              </div>
+            )}
+          </section>
+
+          {/* Invite by Email */}
+          <section className="border border-[var(--border-hairline)] rounded-xl bg-[var(--bg-surface)] overflow-hidden">
+            <div className="px-5 py-4 border-b border-[var(--border-hairline)]">
+              <h2 className="text-sm font-semibold">Invite by Email</h2>
+              <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                Pre-assign a mission, district, and role to an email address. The first time
+                that person signs in through the PastorPro mobile app, their account is
+                created already approved with this assignment — no pending review or
+                onboarding needed.
+              </p>
+            </div>
+
+            <form onSubmit={handleCreateInvite} className="p-5 flex flex-wrap items-end gap-2.5">
+              <input
+                type="email"
+                required
+                placeholder="name@example.com"
+                value={inviteEmail}
+                onChange={(e) => setInviteEmail(e.target.value)}
+                className="flex-1 min-w-[200px] px-3 py-1.5 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
+              />
+              <select
+                aria-label="Assign role for invited account"
+                value={inviteRole}
+                onChange={(e) => setInviteRole(e.target.value as UserRole)}
+                className="px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
+              >
+                {assignableRoles.map(([key, meta]) => (
+                  <option key={key} value={key}>{meta.label}</option>
+                ))}
+              </select>
+              {profile && isGlobalAdmin(profile) ? (
+                <select
+                  aria-label="Assign mission for invited account"
+                  value={inviteMissionId}
+                  onChange={(e) => { setInviteMissionId(e.target.value); setInviteDistrictId(''); }}
+                  className="px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
+                >
+                  <option value="">Select Mission...</option>
+                  {missions.filter((m) => m.isActive).map((m) => (
+                    <option key={m.id} value={m.id}>{m.name} ({m.code})</option>
+                  ))}
+                </select>
+              ) : (
+                <span className="px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] whitespace-nowrap shrink-0">
+                  {missions.find((m) => m.id === profile?.missionId)?.name || 'Your mission'}
+                </span>
+              )}
+              <select
+                aria-label="Assign district for invited account"
+                value={inviteDistrictId}
+                onChange={(e) => setInviteDistrictId(e.target.value)}
+                className="px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
+              >
+                <option value="">
+                  {['user', 'district_pastor', 'church_treasurer'].includes(inviteRole)
+                    ? 'Select District...' : 'District (Optional)'}
+                </option>
+                {districts
+                  .filter((d) => d.isActive && d.missionId === (profile && isGlobalAdmin(profile) ? inviteMissionId : profile?.missionId || ''))
+                  .map((d) => (
+                    <option key={d.id} value={d.id}>{d.name}</option>
+                  ))}
+              </select>
+              <button
+                type="submit"
+                disabled={sendingInvite}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-lg bg-[var(--accent-primary)] text-white hover:bg-[var(--accent-hover)] disabled:opacity-60 whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{sendingInvite ? 'Saving...' : 'Add Invite'}</span>
+              </button>
+            </form>
+
+            {invitesError && <UserDirectoryError message={invitesError} />}
+
+            {invitesError ? null : loadingInvites ? (
+              <div className="px-5 pb-5 text-xs text-[var(--text-muted)]">Loading invites...</div>
+            ) : invites.length === 0 ? (
+              <div className="px-5 pb-5 text-xs text-[var(--text-muted)]">No pending invites.</div>
+            ) : (
+              <div className="divide-y divide-[var(--border-hairline)] border-t border-[var(--border-hairline)]">
+                {invites.map((inv) => (
+                  <div key={inv.id} className="px-5 py-3 flex flex-wrap items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="text-sm font-medium text-[var(--text-primary)]">{inv.email}</div>
+                      <div className="text-xs text-[var(--text-secondary)]">
+                        {ROLE_META[inv.userRole]?.label || inv.userRole} · {inv.missionName || 'No mission'}
+                        {inv.districtName ? ` · ${inv.districtName}` : ''}
+                        {inv.invitedByName ? ` · Invited by ${inv.invitedByName}` : ''}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleCancelInvite(inv)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-[var(--border-hairline)] text-red-600 dark:text-red-400 hover:bg-[var(--bg-subtle)] whitespace-nowrap shrink-0"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      <span>Cancel</span>
+                    </button>
+                  </div>
+                ))}
               </div>
             )}
           </section>

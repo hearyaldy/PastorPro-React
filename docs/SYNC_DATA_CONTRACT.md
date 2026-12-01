@@ -69,6 +69,54 @@ helpers in `src/types/index.ts`. Flutter registration and admin update services
 still need full reconciliation of both approval representations and timestamp write requirements before
 the new rules can be released to the shared backend.
 
+## Email invites — 2026-12-01
+
+User decision: registration itself stays Flutter-only. To let an administrator
+add a known email and its mission/role ahead of time anyway, React writes a
+pre-assignment invite that Flutter applies automatically the first time that
+email actually signs in, instead of going through the normal pending-approval
+flow at all.
+
+Collection: `userInvites/{lowercased email}`.
+
+| Field | Format | Notes |
+| --- | --- | --- |
+| `email` | Lowercased string, matches the document ID | |
+| `userRole` | React's snake_case `UserRole`, accepts either spelling | Flutter maps this back to its own camelCase enum (`_roleFromInviteValue`); an unmapped value (e.g. React-only `union_maum`) falls back to `UserRole.user`, same as every other cross-client role reader |
+| `unionId`/`unionName`, `missionId`/`missionName` | Strings | `missionId` required; mission must be active (client-side) |
+| `districtId`/`districtName`, `regionId`/`regionName` | Strings | Optional; required by the client for `user`/`district_pastor`/`church_treasurer` roles, same rule as `accountApprovalUpdates` |
+| `invitedBy`/`invitedByName` | Caller uid/display name | |
+| `invitedAt`/`updatedAt` | Server timestamps | |
+
+Same admin/mission-admin boundary and role-escalation limits as approving an
+already-registered pending account (`accountApprovalUpdates`): a mission admin
+can only invite into their own mission and cannot assign `mission_admin`,
+`union_maum`, `admin`, or `super_admin`; only a super admin can assign `admin`
+or `super_admin`. Enforced both client-side (`buildUserInvite`) and in rules
+(`canManageInvite`), rejecting a forged write that bypasses the client helper.
+
+`firestore.rules`' `users/{userId}` create rule gained one additional branch
+(`isInvitedCreate`): a first-time sign-in whose email matches a standing
+invite is created already `isActive: true`, `isApproved: true`,
+`approvalStatus: 'approved'`, `onboardingCompleted: true`, with the invite's
+exact `missionId`/`userRole` — cross-checked against the invite document
+itself, not merely client-asserted. Without a matching invite, account
+creation is unchanged (the normal pending shape). Flutter's
+`AuthService._buildNewAccountData` performs the lookup and the role mapping
+for both `signInWithGoogle` and `registerWithEmailPassword`, and best-effort
+deletes the consumed invite afterward (`_consumeInvite`) — a lingering invite
+after being claimed is harmless (the matching `users/{uid}` already exists)
+and an admin can still cancel it manually from React's invite list
+(`AdminManagementPage`'s "Invite by Email" section).
+
+Implemented: `src/lib/userInvites.ts`, `AdminManagementPage.tsx`, root
+`firestore.rules` (deployed), Flutter's `lib/services/auth_service.dart` and
+local `firestore.rules` (mirrored for consistency, not deployed — React's
+live ruleset already covers this collection for both clients since they
+share one Firebase project). Tests: `tests/userInvites.rules.test.ts` (8
+emulator tests). Not yet verified: a real signed-in invite → Flutter
+sign-in → claimed round trip.
+
 ## Union MAUM observer extension — 2026-11-28
 
 User-approved behavior: Union MAUM views data for every mission under its assigned
